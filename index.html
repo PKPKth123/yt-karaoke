@@ -238,14 +238,19 @@ body.tv .yt-box { top: 0; }
 .modal-box { background: var(--panel); border-radius: 16px; padding: 20px; text-align: center; max-width: 360px; width: 100%; max-height: 100%; overflow-y: auto; }
 .modal-box canvas { width: 100%; max-width: 280px; margin: 12px auto; display: block; image-rendering: pixelated; }
 .modal-box .hint { overflow-wrap: anywhere; }
-body.remote-page { overflow: auto; }
-body.remote-page .app { display: none; }
-.remote { max-width: 560px; margin: 0 auto; padding: 12px; }
-.remote button, .remote .field { min-height: 48px; }
-.remote .now { background: var(--panel); border-radius: 14px; padding: 12px; margin-bottom: 12px; position: sticky; top: 0; z-index: 1; }
-.remote .bar { display: flex; gap: 8px; margin-top: 8px; }
-.remote .bar > * { flex: 1; min-width: 0; }
-.remote h3 { margin-top: 16px; }
+/* มือถือ: ใช้หน้าจอเดียวกับหน้าเว็บ ตัดเฉพาะสิ่งที่ทำบนมือถือไม่ได้ */
+body.remote-ui #remoteBtn, body.remote-ui #tvBtn, body.remote-ui #editBtn, body.remote-ui #fullscreenBtn, body.remote-ui .yt-box { display: none !important; }
+body.remote-ui .app { grid-template-rows: auto minmax(0, 2fr) minmax(0, 5fr) auto; }
+body.remote-ui .stage .lyrics-wrap { top: 0 !important; }
+body.remote-ui .stage .message:not([hidden]) { display: flex; padding: 8px; gap: 2px; }
+body.remote-ui .message strong { font-size: 1.1rem; }
+body.remote-ui .line { font-size: 1.1rem; }
+body.remote-ui .line.active { font-size: 1.5rem; }
+body.remote-ui .stage-tools { opacity: 1; }
+body.remote-ui header { gap: 6px; padding: 6px 8px; }
+body.remote-ui footer { padding: 4px 8px 6px; }
+.link-status { position: fixed; left: 0; right: 0; top: 0; z-index: 40; background: var(--danger); color: #1a0005; text-align: center; padding: 4px 8px; font-size: .85rem; font-weight: 700; }
+@media (min-width: 801px) { body.remote-ui .app { grid-template-rows: auto minmax(0, 1fr) auto; } }
 
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
@@ -412,7 +417,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
   </div>
 </div>
 
-<main class="remote" id="remote" hidden></main>
+<div class="link-status" id="linkStatus" role="status" hidden></div>
 
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -1632,7 +1637,7 @@ class RemoteHost {
   constructor(app) {
     this.app = app;
     this.info = null;
-    this.search = null;       // ผลค้นหาล่าสุดที่มือถือขอ
+    this.replies = [];        // คำตอบผลค้นหาที่มือถือขอ
     const $ = id => document.getElementById(id);
     const QR_SECONDS = 5;       // แก้ตัวเลขนี้ถ้าต้องการให้แสดงนานขึ้น
     let timer = 0;
@@ -1715,8 +1720,14 @@ class RemoteHost {
   }
 
   broadcast() {
-    const state = this.snapshot();
-    this.conns.forEach(conn => { if (conn.open) conn.send(state); });
+    const { data, ...state } = this.snapshot();
+    const json = JSON.stringify(data);
+    this.conns.forEach(conn => {
+      if (!conn.open) return;
+      // คิว/เพลย์ลิสต์ส่งเฉพาะตอนเปลี่ยน ส่วนเวลาเล่นส่งทุกรอบ
+      conn.send(conn.sent === json ? state : { ...state, data });
+      conn.sent = json;
+    });
   }
 
   async connect() {
@@ -1736,42 +1747,85 @@ class RemoteHost {
 
   snapshot() {
     const { app } = this;
-    const current = app.queue.current;
     return {
-      mode: app.category,
-      hasKey: !!app.apiKey(),
-      current: current && { id: current.id, name: current.name },
-      playing: !!current && !app.player.paused,
+      category: app.category,
+      currentId: app.queue.currentId,
+      playing: !!app.queue.current && !app.player.paused,
+      time: app.player.time,
+      duration: app.player.duration,
       volume: Number(app.ui.el.volume.value),
-      queue: app.queue.list(app.category).map(({ id, name }) => ({ id, name })),
-      search: this.search && { q: this.search.q, message: this.search.message, items: this.search.items.map(v => v.title) }
+      fontScale: app.fontScale,
+      lyricsHidden: app.ui.lyricsHidden,
+      hasKey: !!app.apiKey(),
+      replies: this.replies,
+      data: { queue: app.queue.items, favorites: Library.favorites, playlists: Library.playlists }
     };
   }
 
   async loop() {
     try {
       const res = await fetch('/api/host?token=' + this.info.token, { method: 'POST', body: JSON.stringify(this.snapshot()) });
-      // server เปิดใหม่ รหัสเปลี่ยน
-      if (res.status === 403) return this.connect();
+      if (res.status === 403) return this.connect();     // server เปิดใหม่ รหัสเปลี่ยน
       (await res.json()).commands.forEach(c => this.run(c));
     } catch {}
-    setTimeout(() => this.loop(), 700);
+    setTimeout(() => this.loop(), 500);
+  }
+
+  // ตรวจข้อมูลเพลงจากมือถือก่อนรับเข้าระบบ
+  cleanSong(s) {
+    if (!s || !/^[\w-]{11}$/.test(s.videoId)) return null;
+    return {
+      videoId: s.videoId,
+      name: String(s.name || '').slice(0, 300),
+      channel: String(s.channel || '').slice(0, 200),
+      category: s.category === 'listen' ? 'listen' : 'karaoke',
+      lrc: Array.isArray(s.lrc?.data?.lines) ? s.lrc : null,
+      userOffset: Number(s.userOffset) || 0
+    };
   }
 
   run(c) {
     const { app } = this;
-    const item = app.queue.get(c.id);
-    switch (c.type) {
+    const { queue } = app;
+    const item = queue.get(c.id);
+    const num = v => Number(v) || 0;
+    switch (c.op) {
       case 'toggle': app.togglePlay(); break;
+      case 'play': app.player.play(); break;
+      case 'pause': app.player.pause(); break;
+      case 'seek': app.player.seek(num(c.value)); break;
       case 'next': app.step(1); break;
       case 'prev': app.previous(); break;
-      case 'volume': {
-        const v = Math.min(1, Math.max(0, Number(c.value) || 0));
-        app.ui.el.volume.value = v;
+      case 'volume':
+        app.ui.el.volume.value = Math.min(1, Math.max(0, num(c.value)));
         app.ui.el.volume.oninput();
         break;
+      case 'font': app.setFontScale(num(c.value) || 1); break;
+      case 'toggleLyrics': app.ui.el.toggleLyrics.onclick(); break;
+      case 'offset': app.nudgeOffset(num(c.value)); break;
+      case 'select': if (item) app.select(item, c.autoplay !== false); break;
+      case 'add': { const song = this.cleanSong(c.song); if (song) app.addSong(song); break; }
+      case 'remove': if (item) app.remove(item.id); break;
+      case 'playNext': if (item) { queue.playNext(item.id); app.refresh(); } break;
+      case 'shift': if (item) { queue.shift(item.id, num(c.step)); app.refresh(); } break;
+      case 'move': if (item) { queue.move(item.id, num(c.to)); app.refresh(); } break;
+      case 'moveCategory': app.toggleCategory(c.id); break;
+      case 'clear':
+        queue.clear(c.category);
+        if (!queue.current) { app.player.unload(); app.showSong(); } else app.refresh();
+        break;
+      case 'lyrics':
+        if (item && typeof c.track?.syncedLyrics === 'string') { app.lrcTargetId = item.id; app.applyLyrics(c.track); }
+        break;
+      case 'library': {
+        const songs = list => (Array.isArray(list) ? list : []).map(s => this.cleanSong(s)).filter(Boolean);
+        Library.favorites = songs(c.favorites);
+        Library.playlists = (Array.isArray(c.playlists) ? c.playlists : [])
+          .map(p => ({ name: String(p?.name || '').slice(0, 60), songs: songs(p?.songs) })).filter(p => p.name);
+        Library.save();
+        app.refresh();
+        break;
       }
-      case 'mode': app.setCategory(c.value); break;
       case 'key': {        // ส่ง API key จากมือถือ ไม่ต้องพิมพ์ด้วยรีโมททีวี
         const key = String(c.value || '').trim();
         if (!/^[\w-]{20,100}$/.test(key)) break;
@@ -1780,79 +1834,215 @@ class RemoteHost {
         app.ui.toast('บันทึก API key จากมือถือแล้ว');
         break;
       }
-      case 'select': if (item) app.select(item, true); break;
-      case 'playNext': if (item) { app.queue.playNext(item.id); app.refresh(); } break;
-      case 'remove': if (item) app.remove(item.id); break;
-      case 'search': this.find(String(c.q || '').slice(0, 200)); break;
-      case 'add': {
-        const found = this.search?.q === c.q && this.search.items[c.index];
-        if (found) app.addSong({ videoId: found.videoId, name: found.title, channel: found.channel, category: this.search.category });
-        break;
-      }
+      case 'search': this.search(String(c.rid), String(c.words || '').slice(0, 300)); break;
     }
   }
 
-  async find(q) {
-    const { app } = this;
-    if (/^https?:\/\//i.test(q)) {
-      if (OnlineService.youtubeId(q)) app.search(q);
-      this.search = { q, items: [], message: OnlineService.youtubeId(q) ? 'เพิ่มลิงก์เข้าคิวแล้ว' : 'ใช้ได้เฉพาะลิงก์ YouTube' };
-      return;
-    }
-    const category = app.category;
-    const result = this.search = { q, category, items: [], message: 'กำลังค้นหา…' };
-    const key = app.apiKey();
-    if (!key) { result.message = 'ยังไม่ได้ตั้ง API key (ตั้งได้ที่ด้านล่าง หรือวางลิงก์ YouTube แทน)'; return; }
-    try {
-      result.items = await OnlineService.searchYouTube(category === 'karaoke' ? q + ' คาราโอเกะ' : q, key);
-      result.message = result.items.length ? '' : 'ไม่พบเพลง';
-    } catch (err) { result.message = 'ค้นหาไม่สำเร็จ: ' + err.message; }
+  // ค้นหาแทนมือถือ (API key อยู่ที่ทีวีเท่านั้น) แล้วแนบคำตอบไปกับสถานะ
+  async search(rid, words) {
+    let reply;
+    try { reply = { rid, items: await OnlineService.searchYouTube(words, this.app.apiKey()) }; }
+    catch (err) { reply = { rid, error: String(err.message) }; }
+    this.replies = [...this.replies.slice(-3), reply];
   }
 }
 
 /* =====================================================================
- * 4j) RemoteControl (ฝั่งมือถือ) : หน้ารีโมท เปิดด้วย #remote=...
+ * 4j) RemotePlayer / RemoteControl (ฝั่งมือถือ)
+ *     มือถือรันหน้าจอเดียวกับหน้าเว็บ แต่ทุกคำสั่งถูกส่งไปทำบนทีวี
+ *     แล้วทีวีส่งสถานะกลับมาให้วาดใหม่ (ทีวีคือข้อมูลจริงเพียงที่เดียว)
  * ===================================================================== */
+class RemotePlayer {
+  constructor(handlers) {
+    this.h = handlers;
+    this.s = { playing: false, time: 0, duration: 0 };
+    this.at = 0;
+    const tick = () => {
+      if (this.s.playing) this.h.onTime();
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  update(state) { this.s = state; this.at = performance.now(); }
+  get time() { return this.s.time + (this.s.playing ? Math.min((performance.now() - this.at) / 1000, 2) : 0); }
+  get duration() { return this.s.duration; }
+  get paused() { return !this.s.playing; }
+  set volume(v) { RemoteControl.send({ op: 'volume', value: v }); }
+  load() {}
+  unload() {}
+  play() { RemoteControl.send({ op: 'play' }); }
+  pause() { RemoteControl.send({ op: 'pause' }); }
+  toggle() { RemoteControl.send({ op: 'toggle' }); }
+  seek(t) { RemoteControl.send({ op: 'seek', value: t }); }
+}
+
 const RemoteControl = {
+  live: false,           // ยังไม่ส่งคำสั่งจนกว่าจะได้สถานะจากทีวี
+  waiting: new Map(),    // คำค้นที่รอคำตอบ
+  seq: 0,
+
   init(token, peerId) {
     this.token = token;
     this.peerId = peerId;
-    document.body.classList.add('remote-page');
-    const root = document.getElementById('remote');
-    root.hidden = false;
-    const make = (tag, cls, text) => UIRenderer.prototype.make(tag, cls, text);
-    const button = (label, onClick) => Object.assign(make('button', '', label), { onclick: onClick });
-    const bar = (...nodes) => { const d = make('div', 'bar'); d.append(...nodes); return d; };
-    this.make = make; this.button = button; this.bar = bar;
+    document.body.classList.add('remote-ui');
+    this.adapt();
+    App.init();
+    this.bindExtras();
+    this.status('กำลังเชื่อมต่อกับทีวี…');
+    peerId ? this.connectPeer() : this.poll();
+  },
 
-    this.title = make('strong', '', 'กำลังเชื่อมต่อ…');
-    this.play = button('▶ เล่น', () => this.send({ type: 'toggle' }));
-    this.play.className = 'primary';
-    this.volume = Object.assign(make('input'), { type: 'range', min: 0, max: 1, step: 0.05, ariaLabel: 'ระดับเสียง' });
-    this.volume.onchange = () => this.send({ type: 'volume', value: this.volume.value });
-    const now = make('div', 'now');
-    now.append(this.title, bar(button('⏮', () => this.send({ type: 'prev' })), this.play,
-      button('⏭ ข้าม', () => this.send({ type: 'next' }))), bar(make('span', '', '🔊 เสียง'), this.volume));
+  // เปลี่ยนคำสั่งที่แก้ข้อมูล ให้ส่งไปทำบนทีวีแทน
+  adapt() {
+    const send = c => this.send(c);
+    const app = App;
+    app.remote = true;
+    app.select = (item, autoplay) => item && send({ op: 'select', id: item.id, autoplay });
+    app.addSong = data => {
+      send({ op: 'add', song: { category: app.category, ...data } });
+      app.ui.toast('ส่งเข้าคิวบนทีวีแล้ว: ' + data.name);
+    };
+    app.togglePlay = () => send({ op: 'toggle' });
+    app.step = dir => send({ op: dir > 0 ? 'next' : 'prev' });
+    app.previous = () => send({ op: 'prev' });
+    app.nudgeOffset = value => send({ op: 'offset', value });
+    app.remove = id => send({ op: 'remove', id });
+    app.toggleCategory = id => send({ op: 'moveCategory', id });
+    app.setFontScale = value => { if (this.live) { app.fontScale = value; send({ op: 'font', value }); } };
+    app.applyLyrics = track => {
+      send({ op: 'lyrics', id: app.lrcTargetId, track: { trackName: track.trackName, syncedLyrics: track.syncedLyrics } });
+      app.ui.showTab('queue');
+    };
+    app.apiKey = () => this.hasKey ? 'tv' : '';
+    Library.save = () => send({ op: 'library', favorites: Library.favorites, playlists: Library.playlists });
+    Library.load = () => {};
+    OnlineService.searchYouTube = words => this.ask(words);
+  },
 
-    this.modes = { karaoke: button('🎤 คาราโอเกะ', () => this.send({ type: 'mode', value: 'karaoke' })),
-                   listen: button('🎧 ฟังเพลง', () => this.send({ type: 'mode', value: 'listen' })) };
-    const input = Object.assign(make('input', 'field'), { type: 'search', placeholder: 'ค้นหาเพลง / วางลิงก์ YouTube', required: true });
-    const form = make('form');
-    form.append(input, make('button', 'primary', 'ค้นหา'));
-    form.onsubmit = e => { e.preventDefault(); input.blur(); this.send({ type: 'search', q: input.value.trim() }); };
+  bindExtras() {
+    const app = App, { el } = app.ui;
+    Object.assign(app.queue, {
+      persist: () => {},
+      playNext: id => this.send({ op: 'playNext', id }),
+      shift: (id, step) => this.send({ op: 'shift', id, step }),
+      move: (id, to) => this.send({ op: 'move', id, to }),
+      clear: category => this.send({ op: 'clear', category })
+    });
+    el.toggleLyrics.onclick = () => this.send({ op: 'toggleLyrics' });
+    el.apiKey.value = '';
+    el.apiKey.oninput = null;
+    el.apiKey.onchange = () => {
+      this.send({ op: 'key', value: el.apiKey.value.trim() });
+      el.apiKey.value = '';
+      app.ui.toast('ส่ง API key ไปที่ทีวีแล้ว');
+    };
+    // จำไว้ว่ากำลังเปิดเพลย์ลิสต์ไหน เพื่อวาดใหม่เมื่อข้อมูลเปลี่ยน
+    const open = app.openPlaylist.bind(app), all = app.showPlaylists.bind(app);
+    app.openPlaylist = p => { this.openName = p.name; open(p); };
+    app.showPlaylists = () => { this.openName = null; all(); };
+    el.tabLists.onclick = () => app.showPlaylists();
+    // จอมือถือไม่มีวิดีโอ: แสดงชื่อเพลงเมื่อไม่มีเนื้อร้อง
+    app.ui.renderMessage = item => {
+      const hasLyrics = !!item?.lrc && item.category !== 'listen' && !app.ui.lyricsHidden;
+      el.message.hidden = hasLyrics;
+      el.message.replaceChildren(app.ui.make('strong', '', item ? item.name : 'ยังไม่ได้เลือกเพลง'),
+        app.ui.make('span', '', item ? 'กำลังเล่นบนทีวี' : 'ค้นหาเพลงแล้วกด ＋ เพิ่ม'));
+    };
+    app.ui.renderMessage(null);
+  },
 
-    this.results = make('div');
-    this.queue = make('div');
-    const keyInput = Object.assign(make('input', 'field'), { type: 'password', placeholder: 'วาง YouTube API key', required: true, autocomplete: 'off' });
-    const keyForm = make('form');
-    keyForm.append(keyInput, make('button', '', 'ส่ง'));
-    keyForm.onsubmit = e => { e.preventDefault(); this.send({ type: 'key', value: keyInput.value.trim() }); keyInput.value = ''; };
-    this.keyBox = make('details');
-    this.keyBox.append(make('summary', 'hint', 'ตั้งค่า API key สำหรับค้นหา'), keyForm);
+  status(text) {
+    const box = document.getElementById('linkStatus');
+    box.textContent = text;
+    box.hidden = !text;
+    if (text) this.live = false;
+  },
 
-    root.replaceChildren(now, bar(this.modes.karaoke, this.modes.listen), make('h3', '', 'ค้นหาเพลง'), form,
-      this.results, this.keyBox, make('h3', '', 'คิวเพลง'), this.queue);
-    this.peerId ? this.connectPeer() : this.poll();
+  // ได้สถานะจากทีวี
+  apply(s) {
+    const app = App, { el } = app.ui;
+    const first = !this.live;
+    this.status('');
+    this.live = true;
+    app.player.update(s);
+    this.hasKey = s.hasKey;
+    app.fontScale = s.fontScale;
+    for (const reply of s.replies || []) {
+      const wait = this.waiting.get(reply.rid);
+      if (!wait) continue;
+      this.waiting.delete(reply.rid);
+      reply.error ? wait.reject(new Error(reply.error)) : wait.resolve(reply.items);
+    }
+
+    let songChanged = app.queue.currentId !== s.currentId;
+    let changed = first || songChanged || this.playing !== s.playing || app.ui.lyricsHidden !== s.lyricsHidden;
+    this.playing = s.playing;
+    app.queue.currentId = s.currentId;
+    if (s.data) {
+      const queueJson = JSON.stringify(s.data.queue);
+      if (queueJson !== this.queueJson) {
+        const before = JSON.stringify(app.queue.current);
+        this.queueJson = queueJson;
+        app.queue.items = s.data.queue;
+        changed = true;
+        if (before !== JSON.stringify(app.queue.current)) songChanged = true;
+      }
+      this.syncLibrary(s.data);
+    }
+    app.ui.lyricsHidden = s.lyricsHidden;
+    if (first && s.category !== app.category) app.setCategory(s.category);
+    if (songChanged) app.showSong();
+    else if (changed) {
+      app.ui.showLyrics(!s.lyricsHidden && !!app.ui.lineNodes.length);
+      app.ui.renderMessage(app.queue.current);
+      app.refresh();
+    }
+    if (document.activeElement !== el.volume) el.volume.value = s.volume;
+    if (document.activeElement !== el.seekBar) app.sync();
+  },
+
+  syncLibrary({ favorites, playlists }) {
+    if (JSON.stringify([favorites, playlists]) === JSON.stringify([Library.favorites, Library.playlists])) return;
+    Library.favorites = favorites;
+    Library.playlists = playlists;
+    const app = App, { el } = app.ui;
+    if (el.libraryPanel.hidden) return;
+    if (el.tabFav.classList.contains('on')) return app.showFavorites();
+    const open = playlists.find(p => p.name === this.openName);
+    open ? app.openPlaylist(open) : app.showPlaylists();
+  },
+
+  ask(words) {
+    const rid = Date.now().toString(36) + (++this.seq);
+    return new Promise((resolve, reject) => {
+      this.waiting.set(rid, { resolve, reject });
+      this.send({ op: 'search', rid, words });
+      setTimeout(() => {
+        if (this.waiting.delete(rid)) reject(new Error('ทีวีไม่ตอบ ลองค้นอีกครั้ง'));
+      }, 15000);
+    });
+  },
+
+  async send(command) {
+    if (!this.live) return;
+    if (this.peerId) return this.conn?.send(command);
+    try {
+      const res = await fetch('/api/command?token=' + this.token, { method: 'POST', body: JSON.stringify(command) });
+      if (!res.ok) throw new Error(res.status);
+    } catch { this.status('ส่งคำสั่งไม่ได้ ลองสแกน QR ใหม่'); }
+  },
+
+  // โหมดมีคอม (server.py)
+  async poll() {
+    try {
+      const res = await fetch('/api/state?token=' + this.token, { cache: 'no-store' });
+      if (res.status === 404) this.status('รหัสหมดอายุ กรุณาสแกน QR ใหม่');
+      else {
+        const { online, state } = await res.json();
+        online && state ? this.apply(state) : this.status('รอหน้าคาราโอเกะบนคอม…');
+      }
+    } catch { this.status('เชื่อมต่อคอมไม่ได้ ตรวจ Wi-Fi'); }
+    setTimeout(() => this.poll(), 700);
   },
 
   // โหมดออนไลน์: ต่อตรงไปที่ทีวี และลองใหม่เองเมื่อหลุด
@@ -1863,8 +2053,8 @@ const RemoteControl = {
       done = true;
       clearInterval(watch);
       this.conn = null;
-      this.title.textContent = 'ต่อกับทีวีไม่ได้ กำลังลองใหม่… (เปิดหน้าคาราโอเกะบนทีวีไว้)';
-      if (this.peer) this.peer.destroy();
+      this.status('ต่อกับทีวีไม่ได้ กำลังลองใหม่… (เปิดหน้าคาราโอเกะบนทีวีไว้)');
+      this.peer?.destroy();
       setTimeout(() => this.connectPeer(), 3000);
     };
     try { await PeerLink.load(); } catch { return retry(); }
@@ -1878,68 +2068,13 @@ const RemoteControl = {
         clearTimeout(timeout);
         this.conn = conn;
         heard = Date.now();
-        // ทีวีส่งสถานะทุก 0.7 วินาที ถ้าเงียบนานแปลว่าหลุด (บางครั้ง close ไม่ถูกแจ้ง)
+        this.queueJson = null;
         watch = setInterval(() => { if (Date.now() - heard > 5000) retry(); }, 1000);
       });
-      conn.on('data', state => { heard = Date.now(); this.render(state); });
+      conn.on('data', state => { heard = Date.now(); this.apply(state); });
       conn.on('close', retry);
       conn.on('error', retry);
     });
-  },
-
-  async send(command) {
-    if (this.peerId) {
-      if (this.conn) this.conn.send(command);
-      else this.title.textContent = 'ยังไม่ได้ต่อกับทีวี รอสักครู่';
-      return;
-    }
-    try {
-      const res = await fetch('/api/command?token=' + this.token, { method: 'POST', body: JSON.stringify(command) });
-      if (!res.ok) throw new Error(res.status);
-    } catch { this.title.textContent = 'ส่งคำสั่งไม่ได้ ลองสแกน QR ใหม่'; }
-  },
-
-  async poll() {
-    try {
-      const res = await fetch('/api/state?token=' + this.token, { cache: 'no-store' });
-      if (res.status === 404) this.title.textContent = 'รหัสหมดอายุ กรุณาสแกน QR ใหม่';
-      else {
-        const { online, state } = await res.json();
-        if (online && state) this.render(state);
-        else this.title.textContent = 'รอหน้าคาราโอเกะบนคอม…';
-      }
-    } catch { this.title.textContent = 'เชื่อมต่อคอมไม่ได้ ตรวจ Wi-Fi'; }
-    setTimeout(() => this.poll(), 1000);
-  },
-
-  render(s) {
-    this.title.textContent = s.current?.name || 'ยังไม่ได้เลือกเพลง';
-    this.keyBox.hidden = s.hasKey;
-    this.play.textContent = s.playing ? '❚❚ พัก' : '▶ เล่น';
-    if (document.activeElement !== this.volume) this.volume.value = s.volume;
-    for (const [mode, b] of Object.entries(this.modes)) b.classList.toggle('primary', mode === s.mode);
-
-    // วาดใหม่เฉพาะเมื่อข้อมูลเปลี่ยน ปุ่มจะได้ไม่ถูกแทนที่ระหว่างกำลังแตะ
-    const { make, button, bar } = this;
-    const card = (name, ...actions) => { const d = make('div', 'result'); d.append(make('div', '', name), bar(...actions)); return d; };
-    const searchKey = JSON.stringify(s.search);
-    if (searchKey !== this.searchKey) {
-      this.searchKey = searchKey;
-      const found = s.search;
-      this.results.replaceChildren(...(found ? [make('p', 'hint', found.message),
-        ...found.items.map((name, index) => card(name, button('＋ เข้าคิว', e => {
-          this.send({ type: 'add', q: found.q, index });
-          e.target.textContent = '✓ ส่งแล้ว';
-        })))] : []));
-    }
-    const queueKey = JSON.stringify([s.queue, s.current?.id]);
-    if (queueKey !== this.queueKey) {
-      this.queueKey = queueKey;
-      this.queue.replaceChildren(...(s.queue.length ? s.queue.map(({ id, name }) => card((id === s.current?.id ? '♪ ' : '') + name,
-        button('▶ เล่น', () => this.send({ type: 'select', id })),
-        button('⏭ แทรก', () => this.send({ type: 'playNext', id })),
-        button('✕ ลบ', () => this.send({ type: 'remove', id })))) : [make('p', 'hint', 'คิวว่าง')]));
-    }
   }
 };
 
@@ -1950,7 +2085,8 @@ const App = {
   init() {
     this.ui = new UIRenderer();
     this.queue = new QueueManager();
-    this.player = new YouTubeEngine({
+    const Engine = this.remote ? RemotePlayer : YouTubeEngine;
+    this.player = new Engine({
       onTime: () => this.sync(),
       onState: () => this.refresh(),
       onEnded: () => { if (!this.editor.item) this.step(1); },   // ระหว่างแก้เวลาไม่ข้ามเพลง
@@ -1971,11 +2107,11 @@ const App = {
     this.bindLibrary();
     this.bindKeyboard();
     this.editor = new LrcEditor(this);
-    this.tv = new TvLink(this);
-    this.remoteHost = new RemoteHost(this);
+    this.tv = this.remote ? { state() {}, song() {} } : new TvLink(this);
+    if (!this.remote) this.remoteHost = new RemoteHost(this);
     this.ui.el.tvBtn.onclick = () => this.tv.open();
 
-    const resume = this.queue.restore();
+    const resume = this.remote ? null : this.queue.restore();
     let saved = null;
     try { saved = localStorage.getItem('karaoke.category'); } catch {}
     this.setCategory(resume?.category || saved || 'karaoke');
@@ -2111,6 +2247,14 @@ const App = {
     else this.ui.el.stage.requestFullscreen?.();
   },
 
+  toggleCategory(id) {
+    const item = this.queue.get(id);
+    if (!item) return;
+    item.category = item.category === 'listen' ? 'karaoke' : 'listen';
+    if (id === this.queue.currentId) { this.setCategory(item.category); this.showSong(); }
+    else this.refresh();
+  },
+
   /* ---------- คิวเพลง ---------- */
   bindQueue() {
     const { el } = this.ui;
@@ -2126,13 +2270,7 @@ const App = {
         case 'up': this.queue.shift(id, -1); this.refresh(); break;
         case 'down': this.queue.shift(id, 1); this.refresh(); break;
         case 'remove': this.remove(id); break;
-        case 'category': {
-          const item = this.queue.get(id);
-          item.category = item.category === 'listen' ? 'karaoke' : 'listen';
-          if (id === this.queue.currentId) { this.setCategory(item.category); this.showSong(); }
-          else this.refresh();
-          break;
-        }
+        case 'category': this.toggleCategory(id); break;
         case 'fav': Library.toggleFavorite(this.queue.get(id)); this.refresh(); break;
         case 'list': this.pickPlaylist(this.queue.get(id)); break;
         case 'next': this.queue.playNext(id); this.refresh(); this.ui.toast('เพลงถัดไป: ' + this.queue.get(id).name); break;
