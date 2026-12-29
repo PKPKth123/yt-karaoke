@@ -1,0 +1,2457 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คาราโอเกะ</title>
+<style>
+/* ============ ธีม Dark Mode ============ */
+:root {
+  --bg: #0d0f17;
+  --panel: #161a26;
+  --panel-2: #1f2435;
+  --border: #2b3147;
+  --text: #e8eaf2;
+  --muted: #8b92ab;
+  --accent: #ffcc4d;
+  --accent-2: #7c8cff;
+  --danger: #ff6b7a;
+  --ok: #4fd18b;
+  --lyric-scale: 1;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Noto Sans Thai", "Sarabun", "Leelawadee UI", "Thonburi", system-ui, sans-serif;
+  line-height: 1.5;
+  overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent-2); }
+button:disabled { opacity: .35; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+/* ============ โครงหน้าจอ ============ */
+.app {
+  display: grid;
+  grid-template: "header header" auto "stage queue" minmax(0, 1fr) "controls controls" auto / minmax(0, 1fr) 360px;
+  height: 100vh;
+  height: 100dvh;
+}
+header {
+  grid-area: header;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.song-info { flex: 1; min-width: 0; }
+.song-title, .song-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-title { font-size: 1.15rem; font-weight: 700; }
+.song-artist { font-size: .85rem; color: var(--muted); }
+.primary { background: var(--accent-2); border-color: var(--accent-2); color: #0d0f17; font-weight: 700; }
+
+/* ============ เวที (วิดีโอ + เนื้อร้อง) ============ */
+.stage {
+  grid-area: stage;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #1b2040 0%, #0d0f17 70%);
+}
+.lyrics-wrap { position: absolute; inset: 0; }
+.lyrics {
+  position: absolute; inset: 0;
+  overflow-y: auto;
+  padding: 0 24px;
+  text-align: center;
+  scrollbar-width: none;
+}
+.lyrics::-webkit-scrollbar { display: none; }
+/* พื้นที่ว่างบน-ล่าง เพื่อให้บรรทัดแรกและบรรทัดสุดท้ายอยู่กลางจอได้ */
+.lyrics::before, .lyrics::after { content: ""; display: block; height: 50%; }
+.line {
+  display: block; width: 100%;
+  background: none; border: 0;
+  padding: .25em 8px;
+  font-size: calc(clamp(1.3rem, 2.6vw, 2.4rem) * var(--lyric-scale));
+  font-weight: 600;
+  line-height: 1.7;               /* เผื่อสระบน-ล่างและวรรณยุกต์ไทย */
+  color: var(--muted);
+  opacity: .45;
+  overflow-wrap: break-word;
+  transition: font-size .25s, color .25s, opacity .25s;
+}
+.line:hover { opacity: .9; }
+.line.near { opacity: .85; }
+.line.active {
+  color: var(--accent);
+  opacity: 1;
+  font-size: calc(clamp(1.8rem, 3.8vw, 3.6rem) * var(--lyric-scale));
+  font-weight: 800;
+  text-shadow: 0 0 22px rgba(255, 204, 77, .4), 0 2px 4px #000;
+}
+.message {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 24px; text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.message strong { font-size: 1.6rem; color: var(--text); }
+.stage-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; opacity: .6; }
+.stage-tools:hover, .stage-tools:focus-within { opacity: 1; }
+
+/* ============ คิวเพลง ============ */
+aside {
+  grid-area: queue;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+.queue-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; }
+#queueList { list-style: none; overflow-y: auto; flex: 1; padding: 0 8px 8px; }
+.item {
+  display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 8px; align-items: center;
+  padding: 8px; margin-bottom: 6px;
+  background: var(--panel-2);
+  border: 1px solid transparent; border-radius: 10px;
+  cursor: grab;
+}
+.item.current { border-color: var(--accent); background: #2a2a2f; }
+.item.dragging { opacity: .4; }
+.item.drop-before { box-shadow: 0 -4px 0 var(--accent-2); }
+.item.drop-after { box-shadow: 0 4px 0 var(--accent-2); }
+.item-index { text-align: center; color: var(--muted); font-size: .85rem; }
+.item.current .item-index { color: var(--accent); }
+.item-main { cursor: pointer; text-align: left; background: none; border: 0; padding: 0; min-width: 0; }
+.item-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.badge { font-size: .7rem; padding: 0 6px; border-radius: 99px; border: 1px solid currentColor; color: var(--muted); }
+.badge.ok { color: var(--ok); }
+.badge.no { color: var(--danger); }
+.badge.now { color: var(--accent); }
+.item-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
+.item-actions button { padding: 2px 7px; font-size: .8rem; background: transparent; }
+.queue-empty { color: var(--muted); text-align: center; padding: 30px 16px; font-size: .9rem; }
+
+/* ============ แท็บ / ค้นหา ============ */
+.tabs { display: flex; gap: 6px; padding: 8px 8px 0; }
+.tabs button { flex: 1; }
+.tabs button.on { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.scroll { overflow-y: auto; flex: 1; padding: 0 8px 8px; }
+.field { width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.queue-filter { margin: 0 8px 8px; width: auto; }
+form { display: flex; gap: 6px; margin-bottom: 6px; }
+h3 { font-size: .9rem; margin: 12px 0 6px; }
+.hint { font-size: .75rem; color: var(--muted); margin-bottom: 6px; }
+.hint a { color: var(--accent-2); }
+.result { display: flex; gap: 8px; align-items: center; padding: 6px; margin-bottom: 6px; background: var(--panel-2); border-radius: 8px; }
+.result img { width: 80px; aspect-ratio: 16/9; object-fit: cover; border-radius: 4px; }
+.result div { flex: 1; min-width: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.result small { display: block; color: var(--muted); }
+
+/* ============ YouTube: ห้ามมีสิ่งใดทับตัวเล่น จึงแยกพื้นที่จากเนื้อร้องและปุ่ม ============ */
+.yt-box { position: absolute; left: 0; right: 0; top: 56px; bottom: 0; }
+.yt-box iframe { width: 100%; height: 100%; border: 0; display: block; }
+.stage.is-youtube.has-lyrics .yt-box { bottom: 45%; min-height: 200px; }
+.stage.is-youtube.has-lyrics .lyrics-wrap { top: max(55%, 256px); background: none; }
+.stage.is-youtube .message { display: none; }
+
+/* ============ กวาดสีคาราโอเกะ (--p คือ % ที่ร้องไปแล้วของแต่ละคำ) ============ */
+.w { display: inline-block; white-space: pre-wrap; max-width: 100%; }
+.line.active { color: #fff; text-shadow: none; filter: drop-shadow(0 2px 3px #000); transition: color .25s, opacity .25s; }
+.line.active .w {
+  --p: 0%;
+  background: linear-gradient(90deg, var(--accent) var(--p), #fff var(--p));
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+}
+/* ============ นับถอยหลัง ============ */
+.countdown {
+  position: absolute; top: 12%; left: 50%; transform: translateX(-50%); z-index: 1;
+  display: flex; align-items: center; gap: 12px; pointer-events: none;
+}
+.countdown i { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); animation: blink .5s ease-in-out infinite alternate; }
+.countdown i.off { background: var(--border); box-shadow: none; animation: none; }
+.countdown b { font-size: 2rem; color: var(--accent); min-width: 1ch; }
+.stage.is-youtube .countdown, .stage.has-video .countdown { top: 0; }
+@keyframes blink { to { opacity: .35; } }
+
+/* ============ ตัวแก้เวลา LRC ============ */
+.editor-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; }
+.editor-bar button { padding: 4px; font-size: .85rem; }
+#textDone { grid-column: 1 / -1; }
+#tapBtn { grid-column: 1 / -1; min-height: 56px; font-size: 1.15rem; background: var(--accent); color: #1a1400; font-weight: 700; touch-action: manipulation; }
+#editorText { flex: 1; margin: 0 8px 8px; resize: none; line-height: 1.7; }
+.row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; margin-bottom: 4px; border: 1px solid transparent; border-radius: 8px; background: var(--panel-2); }
+.row.cursor { border-color: var(--accent); }
+.row time { font-variant-numeric: tabular-nums; font-size: .8rem; color: var(--muted); min-width: 62px; }
+.row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row button { padding: 0 7px; font-size: .8rem; }
+
+/* ============ หน้าต่าง TV (เปิดด้วย #tv=...) ============ */
+.tv-bar { display: none; }
+body.tv .app { grid-template: "bar" auto "stage" minmax(0, 1fr) / minmax(0, 1fr); }
+body.tv header, body.tv aside, body.tv footer, body.tv .stage-tools { display: none; }
+body.tv .tv-bar { grid-area: bar; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 6px; background: var(--panel); font-size: .9rem; }
+body.tv:fullscreen .tv-bar, body.tv .app:fullscreen .tv-bar { display: none; }
+body.tv .line { font-size: calc(clamp(1.6rem, 4vw, 4rem) * var(--lyric-scale)); cursor: default; }
+body.tv .line.active { font-size: calc(clamp(2.2rem, 6vw, 6rem) * var(--lyric-scale)); }
+body.tv .message strong { font-size: 3rem; }
+.item.missing .item-name { opacity: .55; }
+
+#searchForm { flex: 2; display: flex; gap: 8px; min-width: 0; }
+#searchForm button { white-space: nowrap; }
+body.tv .yt-box { top: 0; }
+@media (max-width: 800px) {
+  header { flex-wrap: wrap; }
+  .song-info { flex-basis: 100%; }
+  #searchForm { flex-basis: 100%; }
+}
+
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 8px 0; }
+.modes button { min-height: 44px; font-weight: 700; }
+.modes button.on { background: var(--accent); border-color: var(--accent); color: #1a1400; }
+.stage.listen .lyrics-wrap { display: none; }
+.stage.listen.is-youtube .yt-box { bottom: 0; }
+
+#genre { flex: 0 0 150px; width: 150px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; }
+.result { flex-wrap: wrap; }
+.result .actions { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+@media (max-width: 800px) { #genre { flex-basis: 110px; width: 110px; } .tabs { grid-template-columns: repeat(4, 1fr); } .tabs button { padding: 4px 2px; font-size: .8rem; } }
+
+/* ============ QR และหน้ารีโมทบนมือถือ ============ */
+.modal { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.75); padding: 16px; }
+.modal-box { background: var(--panel); border-radius: 16px; padding: 20px; text-align: center; max-width: 360px; width: 100%; max-height: 100%; overflow-y: auto; }
+.modal-box canvas { width: 100%; max-width: 280px; margin: 12px auto; display: block; image-rendering: pixelated; }
+.modal-box .hint { overflow-wrap: anywhere; }
+body.remote-page { overflow: auto; }
+body.remote-page .app { display: none; }
+.remote { max-width: 560px; margin: 0 auto; padding: 12px; }
+.remote button, .remote .field { min-height: 48px; }
+.remote .now { background: var(--panel); border-radius: 14px; padding: 12px; margin-bottom: 12px; position: sticky; top: 0; z-index: 1; }
+.remote .bar { display: flex; gap: 8px; margin-top: 8px; }
+.remote .bar > * { flex: 1; min-width: 0; }
+.remote h3 { margin-top: 16px; }
+
+/* ============ แถบควบคุม ============ */
+footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
+.seek-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.seek-row input { flex: 1; min-width: 0; }
+input[type=range] { accent-color: var(--accent); cursor: pointer; }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-top: 6px; }
+.group { display: flex; align-items: center; gap: 6px; }
+#playBtn { min-width: 110px; background: var(--accent); border-color: var(--accent); color: #1a1400; font-weight: 700; }
+#offsetValue { min-width: 68px; text-align: center; font-variant-numeric: tabular-nums; }
+#volume { width: 110px; }
+
+/* ============ Overlay ตอนลากไฟล์ / Toast ============ */
+.toast {
+  position: fixed; right: 12px; top: 68px;
+  z-index: 30; max-width: min(340px, 90vw);
+  background: var(--panel-2); border: 1px solid var(--accent-2); border-radius: 10px;
+  padding: 8px 16px; white-space: pre-line;
+}
+
+/* ============ มือถือ / จอแคบ ============ */
+@media (max-width: 800px) {
+  .app { grid-template: "header" auto "stage" minmax(0, 3fr) "queue" minmax(0, 2fr) "controls" auto / minmax(0, 1fr); }
+  aside { border-left: 0; border-top: 1px solid var(--border); }
+  .toast { top: auto; bottom: 170px; }
+  .app.editing { grid-template-rows: auto minmax(0, 1fr) minmax(0, 2fr) auto; }
+  #editorPanel { overflow-y: auto; }
+  #editorRows { flex: none; overflow: visible; }
+  #editorHelp { display: none; }
+  #volume { width: 80px; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <div class="song-info">
+      <div class="song-title" id="songTitle">🎤 คาราโอเกะ</div>
+      <div class="song-artist" id="songArtist">ยังไม่ได้เลือกเพลง</div>
+    </div>
+    <form id="searchForm">
+      <select class="field" id="genre" aria-label="แนวเพลง"></select>
+      <input type="search" class="field" id="query" placeholder="🔍 ค้นหาเพลง หรือวางลิงก์ YouTube" aria-label="ค้นหาเพลง">
+      <button class="primary">ค้นหา</button>
+    </form>
+    <button id="remoteBtn" title="สแกน QR เพื่อใช้มือถือเป็นรีโมท">📱 รีโมทมือถือ</button>
+    <button id="tvBtn" title="เปิดหน้าจอสำหรับทีวี">📺 Open TV Display</button>
+  </header>
+
+  <div class="tv-bar">
+    <span>ลากหน้าต่างนี้ไปที่ทีวี แล้วกดเต็มจอ</span>
+    <button id="tvFullscreen">⛶ เต็มจอ</button>
+  </div>
+
+  <main class="stage" id="stage">
+    <div class="yt-box" id="ytBox" hidden><div id="ytPlayer"></div></div>
+    <div class="lyrics-wrap" id="lyricsWrap">
+      <div class="lyrics" id="lyrics"></div>
+      <div class="countdown" id="countdown" hidden aria-live="polite"><i></i><i></i><i></i><b></b></div>
+    </div>
+    <div class="message" id="message"></div>
+    <div class="stage-tools">
+      <button id="fontDown" title="ลดขนาดเนื้อร้อง">ก−</button>
+      <button id="fontUp" title="เพิ่มขนาดเนื้อร้อง">ก+</button>
+      <button id="toggleLyrics" title="ซ่อน/แสดงเนื้อร้อง">เนื้อร้อง</button>
+      <button id="editBtn" title="แก้เวลาเนื้อร้อง">✎ แก้เวลา</button>
+      <button id="fullscreenBtn" title="เต็มจอ (F)">⛶</button>
+    </div>
+  </main>
+
+  <aside>
+    <nav class="modes" aria-label="หมวดหมู่">
+      <button data-mode="karaoke">🎤 คาราโอเกะ</button>
+      <button data-mode="listen">🎧 ฟังเพลง</button>
+    </nav>
+    <nav class="tabs">
+      <button id="tabQueue" class="on">คิวเพลง <span id="queueCount">(0)</span></button>
+      <button id="tabSearch">ผลค้นหา</button>
+      <button id="tabFav">♥ ถูกใจ</button>
+      <button id="tabLists">เพลย์ลิสต์</button>
+    </nav>
+
+    <section class="panel" id="queuePanel">
+      <div class="queue-head">
+        <span class="hint">ลากเพื่อสลับลำดับ</span>
+        <button id="clearBtn">ล้างคิว</button>
+      </div>
+      <input type="search" class="field queue-filter" id="queueFilter" placeholder="🔍 ค้นหาชื่อเพลง / ศิลปิน">
+      <ul id="queueList"></ul>
+    </section>
+
+    <section class="panel" id="searchPanel" hidden>
+      <div class="scroll">
+        <div id="results"><p class="hint">พิมพ์ชื่อเพลงในช่องค้นหาด้านบน</p></div>
+        <details id="keyBox">
+          <summary class="hint">ตั้งค่า YouTube API key</summary>
+          <input type="password" class="field" id="apiKey" placeholder="วาง API key" autocomplete="off">
+          <p class="hint">สร้างฟรีที่ <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> โดยเปิด YouTube Data API v3 แล้วสร้าง API key (ค้นได้ประมาณ 100 ครั้ง/วัน)</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="panel" id="libraryPanel" hidden>
+      <div class="scroll" id="library"></div>
+    </section>
+
+    <section class="panel" id="editorPanel" hidden>
+      <div class="queue-head"><strong>แก้เวลาเนื้อร้อง</strong><button id="editorClose">✕ ปิด</button></div>
+      <p class="hint" id="editorHelp" style="padding: 0 8px"></p>
+      <!-- ขั้นที่ 1: ใส่ข้อความ -->
+      <textarea class="field" id="editorText" placeholder="วางเนื้อร้องที่นี่ บรรทัดละ 1 ท่อน"></textarea>
+      <div class="editor-bar" id="textBar"><button id="textDone" class="primary">ต่อไป: เคาะจังหวะ</button></div>
+      <!-- ขั้นที่ 2: เคาะจังหวะ -->
+      <div class="editor-bar" id="tapBar">
+        <button id="tapBtn">เคาะ (Space / Enter)</button>
+        <button id="tapUndo">⌫ ย้อน</button>
+        <button id="tapEnd" title="บอกว่าท่อนก่อนหน้าร้องจบแล้ว (คีย์ E)">จบท่อน (E)</button>
+        <button id="tapRestart">เริ่มจากต้นเพลง</button>
+        <button id="tapPlay">⏯ เล่น/พัก</button>
+        <button id="tapText">แก้ข้อความ</button>
+        <button id="tapApply">ใช้กับเพลงนี้</button>
+        <button id="tapExport" class="primary">⬇ Export .lrc</button>
+      </div>
+      <div class="scroll" id="editorRows"></div>
+    </section>
+  </aside>
+
+  <footer>
+    <div class="seek-row">
+      <span id="currentTime">0:00</span>
+      <input type="range" id="seekBar" min="0" max="0" step="0.1" value="0" aria-label="ตำแหน่งเพลง">
+      <span id="duration">0:00</span>
+    </div>
+    <div class="control-row">
+      <div class="group">
+        <button id="prevBtn" title="เพลงก่อนหน้า">⏮</button>
+        <button id="playBtn">▶ เล่น</button>
+        <button id="nextBtn" title="เพลงถัดไป">⏭</button>
+      </div>
+      <div class="group" title="ปรับจังหวะเนื้อร้อง (ปุ่ม [ และ ])">
+        <button id="offsetMinus">ช้าลง −0.1</button>
+        <span id="offsetValue">0.0 วิ</span>
+        <button id="offsetPlus">เร็วขึ้น +0.1</button>
+        <button id="offsetReset" title="รีเซ็ตค่าที่ปรับ">↺</button>
+      </div>
+      <div class="group">
+        <span aria-hidden="true">🔊</span>
+        <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8" aria-label="ระดับเสียง">
+      </div>
+    </div>
+  </footer>
+</div>
+
+<div class="modal" id="qrModal" hidden role="dialog" aria-label="QR รีโมทมือถือ">
+  <div class="modal-box">
+    <h2>สแกนด้วยมือถือ</h2>
+    <canvas id="qrCanvas"></canvas>
+    <p class="hint" id="qrUrl"></p>
+    <p class="hint">ต่อ Wi-Fi วงเดียวกับเครื่องที่เล่นเพลง · ใครสแกนได้ก็ควบคุมเพลงได้</p>
+    <p class="hint" id="qrTimer" aria-live="off"></p>
+    <button id="qrReset" hidden>เปลี่ยนรหัส (ตัดมือถือเครื่องเดิม)</button>
+    <button id="qrClose">ปิด</button>
+  </div>
+</div>
+
+<main class="remote" id="remote" hidden></main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * 0) ตั้งค่าและฟังก์ชันช่วยเหลือ
+ * ===================================================================== */
+// ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
+// (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
+const CONFIG = { YOUTUBE_API_KEY: '' };
+
+const Utils = {
+  formatTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00';
+    const s = Math.floor(sec);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  },
+  // localStorage อาจถูกปิดในบางเบราว์เซอร์ จึงต้องครอบ try
+  save(key, value) { try { localStorage.setItem('karaoke.' + key, value); } catch {} },
+  load(key, fallback) {
+    try {
+      const v = localStorage.getItem('karaoke.' + key);
+      return v === null ? fallback : Number(v);
+    } catch { return fallback; }
+  }
+};
+
+/* =====================================================================
+ * 1) Parser : แปลงข้อความ .lrc เป็นโครงสร้างข้อมูล
+ *    ผลลัพธ์ { meta: {ti, ar, al}, offset: วินาที, lines: [{time, text}] }
+ *    offset ตามมาตรฐาน LRC: ค่าบวก = เนื้อร้องขึ้นเร็วขึ้น (หน่วยในไฟล์คือ ms)
+ * ===================================================================== */
+const LrcParser = {
+  parse(source) {
+    const result = { meta: {}, offset: 0, lines: [] };
+    const timeTag = /^\s*\[(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?\]/;
+    const metaTag = /^\s*\[([a-z#]+):(.*)\]\s*$/i;
+
+    for (const raw of source.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
+      const meta = raw.match(metaTag);
+      if (meta) {
+        const key = meta[1].toLowerCase();
+        const value = meta[2].trim();
+        if (key === 'offset') result.offset = (parseInt(value, 10) || 0) / 1000;
+        else result.meta[key] = value;
+        continue;
+      }
+
+      // หนึ่งบรรทัดอาจมีหลายเวลา เช่น [00:10.00][01:20.00]ท่อนฮุก
+      let rest = raw;
+      let match;
+      const times = [];
+      while ((match = rest.match(timeTag))) {
+        const fraction = match[3] ? Number('0.' + match[3]) : 0;
+        times.push(Number(match[1]) * 60 + Number(match[2]) + fraction);
+        rest = rest.slice(match[0].length);
+      }
+      if (!times.length) continue;
+
+      // Enhanced LRC: split แบบมี capture group ได้ [ข้อความ, นาที, วินาที, เศษ, ข้อความ, ...]
+      const parts = rest.split(/<(\d{1,3}):([0-5]?\d)(?:[.:](\d{1,3}))?>/);
+      let words = [], end = null;
+      if (parts.length > 1) {
+        if (parts[0].trim()) words.push({ time: times[0], text: parts[0] });
+        for (let i = 1; i < parts.length; i += 4) {
+          const at = Number(parts[i]) * 60 + Number(parts[i + 1]) + (parts[i + 2] ? Number('0.' + parts[i + 2]) : 0);
+          if (parts[i + 3].trim()) words.push({ time: at, text: parts[i + 3] });
+          else if (words.length) end = at;       // แท็กปิดท้าย = เวลาจบบรรทัด
+          if (!parts[i + 3].trim() && parts[i + 3] && words.length) words[words.length - 1].text += parts[i + 3];
+        }
+      }
+      const text = words.length ? words.map(w => w.text).join('').trim()
+        : parts.filter((_, i) => i % 4 === 0).join('').trim();
+      for (const time of times) {
+        const shift = time - times[0];           // ท่อนซ้ำ: เลื่อนเวลารายคำตามไปด้วย
+        result.lines.push({
+          time, text,
+          words: words.length ? words.map(w => ({ time: w.time + shift, text: w.text })) : null,
+          end: end === null ? null : end + shift
+        });
+      }
+    }
+
+    result.lines.sort((a, b) => a.time - b.time);
+    return result;
+  },
+
+  // หา index ของบรรทัดที่ตรงกับเวลา t (binary search), -1 = ยังไม่ถึงบรรทัดแรก
+  findIndex(lines, t, offset) {
+    let lo = 0, hi = lines.length - 1, found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid].time - offset <= t + 0.01) { found = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return found;
+  }
+};
+
+/* =====================================================================
+ * 1b) Timing : คำนวณช่วงเวลากวาดสีของแต่ละคำ และช่วงนับถอยหลัง
+ * ===================================================================== */
+const Timing = {
+  BREAK: 5,      // ดนตรีเกินกี่วินาทีจึงนับถอยหลัง
+  COUNT: 3,
+
+  segmenter: window.Intl?.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null,
+
+  // ตัดคำ (ภาษาไทยไม่เว้นวรรค) โดยรวมช่องว่าง/เครื่องหมายไว้กับคำก่อนหน้า
+  split(text) {
+    if (!this.segmenter) return text.match(/\S+\s*|\s+/g) || [];
+    const out = [];
+    for (const s of this.segmenter.segment(text)) {
+      if (!s.isWordLike && out.length) out[out.length - 1] += s.segment;
+      else out.push(s.segment);
+    }
+    return out;
+  },
+
+  // น้ำหนักเวลา = จำนวนตัวอักษรโดยไม่นับสระบน-ล่าง วรรณยุกต์ และช่องว่าง
+  weight(text) { return Math.max(1, text.replace(/[\p{M}\s]/gu, '').length); },
+
+  // แบ่งช่วง [start,end] ให้คำย่อยตามความยาว
+  spread(text, start, end) {
+    const tokens = this.split(text);
+    const total = tokens.reduce((n, t) => n + this.weight(t), 0);
+    let at = start;
+    return tokens.map(t => {
+      const from = at;
+      at += (end - start) * this.weight(t) / total;
+      return { text: t, start: from, end: at };
+    });
+  },
+
+  build(lines) {
+    return lines.map((line, i) => {
+      if (!line.text) return { start: line.time, end: line.time, pieces: [] };
+      const next = lines[i + 1];
+      const words = line.words;
+      const last = words ? words[words.length - 1] : { time: line.time, text: line.text };
+      const guess = Math.max(words ? 1 : 3, this.weight(last.text) * 0.4);
+
+      let end = line.end;
+      if (end == null && next) {
+        // ปกติกวาดจนถึงบรรทัดถัดไป (บรรทัดว่างคือจุดจบที่ระบุไว้)
+        end = next.time;
+        // ถ้าห่างนานผิดปกติ แปลว่ามีดนตรีคั่น จึงประมาณเวลาจบจากความยาวข้อความ
+        if (next.text && next.time - last.time - guess > this.BREAK) end = last.time + guess;
+      }
+      end ??= last.time + guess;
+
+      const pieces = words
+        ? words.flatMap((w, k) => this.spread(w.text, w.time, words[k + 1]?.time ?? Math.max(end, w.time)))
+        : this.spread(line.text, line.time, end);
+      return { start: line.time, end, pieces };
+    });
+  },
+
+  // คืนจำนวนวินาทีที่เหลือ (3,2,1) ก่อนท่อนร้องที่ตามหลังช่วงดนตรียาว ไม่งั้นคืน 0
+  countdown(timed, pos) {
+    let prevEnd = 0;
+    for (const line of timed) {
+      if (!line.pieces.length) continue;
+      if (pos < line.start) {
+        const left = line.start - pos;
+        return line.start - prevEnd > this.BREAK && left <= this.COUNT ? Math.ceil(left) : 0;
+      }
+      prevEnd = Math.max(prevEnd, line.end);
+    }
+    return 0;
+  }
+};
+
+/* =====================================================================
+ * 1c) LrcWriter : แปลงแถวจากตัวแก้ไขกลับเป็นข้อความ .lrc
+ * ===================================================================== */
+const LrcWriter = {
+  stamp(sec) {
+    const cs = Math.max(0, Math.round(sec * 100));
+    const two = n => String(n).padStart(2, '0');
+    return `${two(Math.floor(cs / 6000))}:${two(Math.floor(cs / 100) % 60)}.${two(cs % 100)}`;
+  },
+  // rows: [{time, text, words, end}] เวลาเป็นเวลาจริงของเพลง (รวม offset แล้ว)
+  write(rows, meta) {
+    const out = ['ti', 'ar', 'al'].filter(k => meta[k]).map(k => `[${k}:${meta[k]}]`);
+    const timed = rows.filter(r => r.time !== null).sort((a, b) => a.time - b.time);
+    timed.forEach((r, i) => {
+      const next = timed[i + 1];
+      let body = r.words ? r.words.map(w => `<${this.stamp(w.time)}>${w.text}`).join('') : r.text;
+      const end = r.end !== null && (!next || r.end < next.time) ? r.end : null;
+      if (r.words && end !== null) body += `<${this.stamp(end)}>`;
+      out.push(`[${this.stamp(r.time)}]${body}`);
+      if (!r.words && end !== null) out.push(`[${this.stamp(end)}]`);   // บรรทัดว่าง = จบท่อน
+    });
+    return out.join('\n') + '\n';
+  }
+};
+
+/* =====================================================================
+ * 2) YouTubeEngine : ตัวเล่นเพลง ใช้ YouTube IFrame Player API
+ * ===================================================================== */
+class YouTubeEngine {
+  constructor(handlers) {
+    this.h = handlers;
+    this.videoId = null;     // null = ไม่ได้ใช้งาน
+    this.player = null;
+    this.ready = false;
+    this.state = -1;
+    this.autoplay = false;
+    this.vol = 80;
+  }
+
+  // โหลดสคริปต์ของ YouTube เมื่อจำเป็นเท่านั้น (ใช้เฉพาะไฟล์ในเครื่องได้แบบออฟไลน์)
+  loadApi() {
+    this.api ||= new Promise((resolve, reject) => {
+      window.onYouTubeIframeAPIReady = resolve;
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = () => { this.api = null; tag.remove(); reject(new Error('offline')); };
+      document.head.append(tag);
+    });
+    return this.api;
+  }
+
+  async load(item, autoplay) {
+    this.unload();
+    this.videoId = item.videoId;
+    this.autoplay = autoplay;
+    this.state = -1;
+    try { await this.loadApi(); } catch { return this.h.onError('โหลด YouTube ไม่ได้ ตรวจสอบอินเทอร์เน็ต'); }
+    if (!this.videoId) return;               // ถูกเปลี่ยนเป็นไฟล์ในเครื่องระหว่างรอ
+    if (this.ready) return this.start();
+    this.player ||= new YT.Player('ytPlayer', {
+      width: '100%', height: '100%',
+      playerVars: { playsinline: 1, rel: 0, mute: this.muted ? 1 : 0 },
+      events: {
+        onReady: () => { this.ready = true; this.player.setVolume(this.vol); if (this.muted) this.player.mute(); if (this.videoId) this.start(); },
+        onStateChange: e => this.onState(e.data),
+        onError: e => {
+          if (!this.videoId) return;
+          this.h.onError([101, 150].includes(e.data)
+            ? 'เจ้าของวิดีโอไม่อนุญาตให้เล่นนอก YouTube ลองเลือกคลิปอื่น'
+            : `เล่นวิดีโอนี้ไม่ได้ (YouTube error ${e.data})`);
+        }
+      }
+    });
+  }
+
+  start() {
+    const id = this.videoId;
+    this.autoplay ? this.player.loadVideoById(id) : this.player.cueVideoById(id);
+  }
+
+  onState(state) {
+    if (!this.videoId) return;
+    this.state = state;
+    cancelAnimationFrame(this.raf);
+    this.at = performance.now();
+    if (state === 1) {
+      const tick = () => { this.h.onTime(); this.raf = requestAnimationFrame(tick); };
+      tick();
+    }
+    this.h.onState();
+    this.h.onTime();
+    if (state === 0) this.h.onEnded();
+  }
+
+  unload() {
+    this.videoId = null;
+    this.state = -1;
+    cancelAnimationFrame(this.raf);
+    if (this.ready) this.player.stopVideo();
+  }
+
+  play() { this.autoplay = true; if (this.ready) this.player.playVideo(); }
+  pause() { this.autoplay = false; if (this.ready) this.player.pauseVideo(); }
+  toggle() { this.paused ? this.play() : this.pause(); }
+  seek(t) { if (this.ready) { this.player.seekTo(Math.max(t, 0), true); setTimeout(this.h.onTime, 150); } }
+  // API อัปเดตเวลาเป็นช่วงๆ จึงเติมเวลาที่ผ่านไปเพื่อให้กวาดสีลื่น
+  get time() {
+    const raw = (this.ready && this.videoId && this.player.getCurrentTime?.()) || 0;
+    const now = performance.now();
+    if (raw !== this.raw) { this.raw = raw; this.at = now; }
+    return this.state === 1 ? raw + Math.min((now - this.at) / 1000, 0.5) : raw;
+  }
+  get duration() { return (this.ready && this.videoId && this.player.getDuration?.()) || 0; }
+  get paused() { return this.state !== 1 && this.state !== 3; }
+  set volume(v) { this.vol = v * 100; if (this.ready) this.player.setVolume(this.vol); }
+}
+
+/* =====================================================================
+ * 3) QueueManager : ข้อมูลคิวเพลงล้วนๆ (ไม่ยุ่งกับหน้าจอ)
+ * ===================================================================== */
+class QueueManager {
+  constructor() {
+    this.items = [];
+    this.currentId = null;
+    this.nextId = 1;
+  }
+  get current() { return this.get(this.currentId); }
+  indexOf(id) { return this.items.findIndex(i => i.id === id); }
+  get(id) { return this.items[this.indexOf(id)] || null; }
+
+  add({ videoId, name, channel = '', lrc = null, userOffset = 0, category = 'karaoke' }) {
+    const item = { id: this.nextId++, videoId, name, channel, lrc, userOffset, category };
+    this.items.push(item);
+    return item;
+  }
+
+  list(category) { return this.items.filter(i => i.category === category); }
+  neighbor(step) {
+    const current = this.current;
+    if (!current) return null;
+    const list = this.list(current.category);
+    return list[list.indexOf(current) + step] || null;
+  }
+  remove(id) {
+    const i = this.indexOf(id);
+    if (i >= 0) this.items.splice(i, 1);
+  }
+  move(id, to) {
+    const from = this.indexOf(id);
+    if (from < 0 || to < 0 || to >= this.items.length || from === to) return;
+    const [item] = this.items.splice(from, 1);
+    this.items.splice(to, 0, item);
+  }
+  // คิวแทรก: ย้ายไปต่อจากเพลงปัจจุบันทันที
+  playNext(id) {
+    const from = this.indexOf(id);
+    if (from < 0 || id === this.currentId) return;
+    const [item] = this.items.splice(from, 1);
+    // ต่อจากเพลงปัจจุบัน ถ้าอยู่คนละหมวดให้ขึ้นบนสุด
+    const after = this.current?.category === item.category ? this.indexOf(this.currentId) + 1 : 0;
+    this.items.splice(after, 0, item);
+  }
+  // เลื่อนขึ้น/ลงหนึ่งขั้นภายในหมวด
+  shift(id, step) {
+    const item = this.get(id);
+    const list = this.list(item.category);
+    const other = list[list.indexOf(item) + step];
+    if (other) this.move(id, this.indexOf(other.id));
+  }
+  clear(category) {
+    this.items = this.items.filter(i => i.category !== category);
+    if (!this.current) this.currentId = null;
+  }
+
+  persist() {
+    Utils.save('queue', JSON.stringify(this.items.map(({ id, ...item }) => ({ ...item, current: id === this.currentId }))));
+  }
+  // คืนเพลงที่ค้างไว้ก่อนปิดหน้า (รายการไฟล์ในเครื่องจากเวอร์ชันก่อนจะถูกข้าม)
+  restore() {
+    let resume = null;
+    try {
+      const saved = localStorage.getItem('karaoke.queue') ?? localStorage.getItem('karaoke.online');
+      for (const data of JSON.parse(saved || '[]')) {
+        if (!data.videoId) continue;
+        const item = this.add(data);
+        if (data.current) resume = item;
+      }
+    } catch (err) { console.warn(err); }
+    return resume || this.items[0] || null;
+  }
+}
+
+/* =====================================================================
+ * 4) UIRenderer : วาดหน้าจอ (ใช้ textContent เสมอ ปลอดภัยจาก HTML injection)
+ * ===================================================================== */
+class UIRenderer {
+  constructor() {
+    const ids = ['stage', 'lyrics', 'lyricsWrap', 'message', 'songTitle', 'songArtist', 'queueList', 'queueCount',
+      'clearBtn', 'currentTime', 'duration', 'seekBar', 'playBtn', 'prevBtn', 'nextBtn', 'offsetMinus',
+      'offsetPlus', 'offsetReset', 'offsetValue', 'volume', 'toast', 'fontUp', 'fontDown', 'toggleLyrics',
+      'fullscreenBtn', 'ytBox', 'tabQueue', 'tabSearch', 'queuePanel', 'searchPanel', 'queueFilter',
+      'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
+      'editorPanel', 'editorClose', 'editorHelp', 'editorText', 'textBar', 'textDone', 'tapBar', 'tapBtn',
+      'tapUndo', 'tapEnd', 'tapRestart', 'tapPlay', 'tapText', 'tapApply', 'tapExport', 'editorRows',
+      'tvBtn', 'tvFullscreen'];
+    const modes = [...document.querySelectorAll('[data-mode]')];
+    this.el = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
+    this.el.modes = modes;
+    this.lineNodes = [];
+    this.activeIndex = -1;
+    this.lyricsHidden = false;
+  }
+
+  make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  renderSong(item) {
+    const { el } = this;
+    const meta = item?.lrc?.data.meta || {};
+    el.songTitle.textContent = item ? item.name : '🎤 คาราโอเกะ';
+    el.songArtist.textContent = item ? (meta.ar || item.channel || 'YouTube') : 'ยังไม่ได้เลือกเพลง';
+    document.title = item ? `${item.name} · คาราโอเกะ` : 'คาราโอเกะ';
+    el.stage.classList.toggle('is-youtube', !!item);
+    el.stage.classList.toggle('listen', item?.category === 'listen');
+    el.ytBox.hidden = !item;
+  }
+
+  renderLyrics(item) {
+    const lines = item?.lrc?.data.lines || [];
+    this.activeIndex = -1;
+    this.timed = Timing.build(lines);
+    this.el.countdown.hidden = true;
+    this.lineNodes = lines.map((line, i) => {
+      const node = this.make('button', 'line', line.text ? undefined : '♪');
+      node.dataset.index = i;
+      this.timed[i].pieces.forEach(piece => {
+        piece.node = this.make('span', 'w', piece.text);
+        node.append(piece.node);
+      });
+      return node;
+    });
+    this.el.lyrics.replaceChildren(...this.lineNodes);
+    this.el.lyrics.scrollTop = 0;
+    this.showLyrics(!!lines.length && !this.lyricsHidden);
+    this.renderMessage(item);
+  }
+
+  showLyrics(visible) {
+    this.el.lyricsWrap.hidden = !visible;
+    this.el.stage.classList.toggle('has-lyrics', visible);
+  }
+
+  renderMessage(item) {
+    const box = this.el.message;
+    box.hidden = !!item;
+    if (item) return;
+    const local = location.protocol === 'file:';
+    const detail = this.make('div', '', local
+      ? 'ต้องเปิดผ่านลิงก์ http/https เท่านั้น\nการดับเบิลคลิกเปิดไฟล์จะเล่น YouTube ไม่ได้'
+      : 'พิมพ์ชื่อเพลงในช่องค้นหาด้านบน แล้วกด ＋ เพิ่ม');
+    detail.style.whiteSpace = 'pre-line';
+    box.replaceChildren(this.make('strong', '', local ? '⚠ ยังเล่นเพลงไม่ได้' : '🎤 ค้นหาเพลงแล้วร้องได้เลย'), detail);
+  }
+
+  // อัปเดตไฮไลต์เฉพาะเมื่อเปลี่ยนบรรทัด
+  highlight(index, force = false) {
+    if (index === this.activeIndex && !force) return;
+    this.activeIndex = index;
+    this.timed?.[index]?.pieces.forEach(p => { p.value = null; });
+    this.lineNodes.forEach((node, i) => {
+      node.classList.toggle('active', i === index);
+      node.classList.toggle('near', Math.abs(i - index) === 1);
+    });
+    this.scrollToActive();
+  }
+
+  // เรียกทุกเฟรม: กวาดสีบรรทัดปัจจุบัน และแสดงตัวนับถอยหลัง (pos = เวลาในระบบของ LRC)
+  paint(pos) {
+    for (const p of this.timed?.[this.activeIndex]?.pieces || []) {
+      const done = p.end > p.start ? Math.min(Math.max((pos - p.start) / (p.end - p.start), 0), 1) : +(pos >= p.start);
+      const value = (done * 100).toFixed(1) + '%';
+      if (p.value !== value) p.node.style.setProperty('--p', p.value = value);
+    }
+    const left = Timing.countdown(this.timed || [], pos);
+    const box = this.el.countdown;
+    box.hidden = !left;
+    if (left) {
+      box.querySelectorAll('i').forEach((dot, i) => dot.classList.toggle('off', i >= left));
+      box.querySelector('b').textContent = left;
+    }
+  }
+
+  scrollToActive(behavior = 'smooth') {
+    const node = this.lineNodes[Math.max(this.activeIndex, 0)];
+    if (!node) return;
+    const box = this.el.lyrics;
+    // คำนวณจากตำแหน่งจริงบนจอ แล้วจัดบรรทัดปัจจุบันให้อยู่กึ่งกลาง
+    const delta = node.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTo({ top: box.scrollTop + delta - (box.clientHeight - node.offsetHeight) / 2, behavior });
+  }
+
+  renderQueue(queue, category, playing) {
+    const items = queue.list(category);
+    const { queueList, queueCount, clearBtn } = this.el;
+    queueCount.textContent = `(${items.length})`;
+    clearBtn.disabled = !items.length;
+
+    if (!items.length) {
+      queueList.replaceChildren(this.make('li', 'queue-empty', 'คิวว่าง — ค้นหาเพลงแล้วกด ＋ เพิ่ม'));
+      return;
+    }
+
+    const scroll = queueList.scrollTop;
+    queueList.replaceChildren(...items.map((item, i) => {
+      const isCurrent = item.id === queue.currentId;
+      const li = this.make('li', 'item' + (isCurrent ? ' current' : ''));
+      li.draggable = true;
+      const meta = item.lrc?.data.meta || {};
+      li.dataset.search = [item.name, item.channel, meta.ti, meta.ar].filter(Boolean).join(' ');
+      li.dataset.id = item.id;
+
+      const main = this.make('button', 'item-main');
+      main.dataset.action = 'play';
+      main.title = 'เล่น: ' + item.name;
+      const badges = this.make('span', 'badges');
+      if (isCurrent) badges.append(this.make('span', 'badge now', playing ? '▶ กำลังเล่น' : '❚❚ เลือกอยู่'));
+      badges.append(this.make('span', 'badge ' + (item.lrc ? 'ok' : 'no'), item.lrc ? '✓ มี LRC' : '✕ ไม่มี LRC'));
+      main.append(this.make('span', 'item-name', item.name), badges);
+
+      const actions = this.make('span', 'item-actions');
+      const button = (action, label, title, disabled = false) => {
+        const b = this.make('button', '', label);
+        Object.assign(b, { title, disabled });
+        b.dataset.action = action;
+        actions.append(b);
+      };
+      button('category', item.category === 'listen' ? '→ 🎤' : '→ 🎧', 'ย้ายไปอีกหมวด');
+      button('fav', Library.isFavorite(item.videoId) ? '♥' : '♡', 'ถูกใจ');
+      button('list', '+ลิสต์', 'เพิ่มลงเพลย์ลิสต์');
+      button('next', '⏭ แทรก', 'คิวแทรก: เล่นเป็นเพลงถัดไป', isCurrent);
+      button('find', 'ค้นเนื้อ', 'ค้นหาเนื้อร้องออนไลน์');
+      button('up', '▲', 'เลื่อนขึ้น', i === 0);
+      button('down', '▼', 'เลื่อนลง', i === items.length - 1);
+      button('remove', '✕', 'ลบออกจากคิว');
+
+      li.append(this.make('span', 'item-index', isCurrent ? '♪' : i + 1), main, actions);
+      return li;
+    }));
+    queueList.scrollTop = scroll;
+    this.filterQueue();
+  }
+
+  // ค้นบางส่วนของชื่อเพลง/ศิลปิน: ไม่สนช่องว่าง และทุกคำที่พิมพ์ต้องพบ (สลับลำดับได้)
+  filterQueue() {
+    const clean = s => s.normalize('NFC').toLowerCase().replace(/[\s\u200B-\u200D]+/g, '');
+    const terms = this.el.queueFilter.value.trim().split(/\s+/).map(clean);
+    let shown = 0;
+    const items = this.el.queueList.querySelectorAll('.item');
+    items.forEach(li => {
+      const text = clean(li.dataset.search);
+      li.hidden = !terms.every(t => text.includes(t));
+      if (!li.hidden) shown++;
+    });
+    this.el.queueList.querySelector('.no-match')?.remove();
+    if (items.length && !shown) this.el.queueList.append(this.make('li', 'queue-empty no-match', 'ไม่พบเพลงที่ค้นหา'));
+  }
+
+  // name: 'queue' | 'search' | 'fav' | 'lists'
+  showTab(name) {
+    const { el } = this;
+    el.editorPanel.hidden = true;
+    document.querySelector('.app').classList.remove('editing');
+    document.querySelector('.tabs').hidden = false;
+    el.queuePanel.hidden = name !== 'queue';
+    el.searchPanel.hidden = name !== 'search';
+    el.libraryPanel.hidden = name !== 'fav' && name !== 'lists';
+    for (const [key, tab] of [['queue', el.tabQueue], ['search', el.tabSearch], ['fav', el.tabFav], ['lists', el.tabLists]])
+      tab.classList.toggle('on', key === name);
+  }
+
+  note(box, text) { box.replaceChildren(this.make('p', 'hint', text)); }
+
+  // รายการผลค้นหา : rows = [{title, sub, thumb, action, onClick}]
+  renderResults(box, rows) {
+    if (!rows.length) return this.note(box, 'ไม่พบผลลัพธ์ ลองใช้คำค้นอื่น');
+    box.replaceChildren(...rows.map(r => {
+      const row = this.make('div', 'result');
+      if (r.thumb) row.append(Object.assign(this.make('img'), { src: r.thumb, alt: '' }));
+      const info = this.make('div', '', r.title);
+      info.append(this.make('small', '', r.sub));
+      const actions = this.make('span', 'actions');
+      for (const a of [{ label: r.action, onClick: r.onClick }, ...(r.extra || [])]) {
+        const button = this.make('button', '', a.label);
+        if (a.title) button.title = a.title;
+        button.onclick = () => a.onClick(button);
+        actions.append(button);
+      }
+      row.append(info, actions);
+      return row;
+    }));
+  }
+
+  renderTime(time, duration) {
+    const { seekBar, currentTime } = this.el;
+    const valid = Number.isFinite(duration) && duration > 0;
+    seekBar.disabled = !valid;
+    seekBar.max = valid ? duration : 0;
+    seekBar.value = valid ? time : 0;
+    currentTime.textContent = Utils.formatTime(time);
+    this.el.duration.textContent = Utils.formatTime(duration);
+  }
+
+  renderControls(queue, paused) {
+    const { el } = this;
+    const item = queue.current;
+    el.playBtn.textContent = paused ? '▶ เล่น' : '❚❚ พัก';
+    el.playBtn.disabled = !queue.items.length;
+    el.prevBtn.disabled = !item;
+    el.nextBtn.disabled = !queue.neighbor(1);
+
+    const hasLrc = !!item?.lrc;
+    el.offsetMinus.disabled = el.offsetPlus.disabled = el.offsetReset.disabled = !hasLrc;
+    const listening = item?.category === 'listen';
+    el.offsetMinus.parentElement.hidden = el.editBtn.hidden = el.toggleLyrics.hidden = listening;
+    const v = item?.userOffset || 0;
+    el.offsetValue.textContent = `${v > 0 ? '+' : ''}${v.toFixed(1)} วิ`;
+  }
+
+  toast(text) {
+    const { toast } = this.el;
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
+  }
+}
+
+/* =====================================================================
+ * 4b) OnlineService : เรียก API ภายนอก (YouTube Data API, LRCLIB)
+ * ===================================================================== */
+const OnlineService = {
+  youtubeId(text) {
+    let u;
+    try { u = new URL(text); } catch { return null; }
+    const host = u.hostname.replace(/^(www|m|music)\./, '');
+    let id = null;
+    if (host === 'youtu.be') id = u.pathname.slice(1);
+    else if (host === 'youtube.com') id = u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1];
+    return /^[\w-]{11}$/.test(id || '') ? id : null;
+  },
+
+  async searchYouTube(query, key) {
+    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key });
+    const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + params);
+    const data = await res.json();
+    if (!res.ok) {
+      const reason = data.error?.errors?.[0]?.reason;
+      throw new Error(reason === 'quotaExceeded' ? 'ใช้โควตาค้นหาวันนี้หมดแล้ว' : (data.error?.message || res.status));
+    }
+    // API ส่งชื่อมาแบบ HTML entity จึงต้องถอดรหัสก่อน
+    const decode = s => new DOMParser().parseFromString(s, 'text/html').documentElement.textContent;
+    return data.items.map(i => ({
+      videoId: i.id.videoId,
+      title: decode(i.snippet.title),
+      channel: decode(i.snippet.channelTitle),
+      thumb: i.snippet.thumbnails.default.url
+    }));
+  },
+
+  // คืนเฉพาะผลที่มีเนื้อร้องแบบมีเวลา
+  async searchLyrics(query) {
+    const res = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ q: query }));
+    if (!res.ok) throw new Error('LRCLIB ตอบกลับ ' + res.status);
+    return (await res.json()).filter(t => t.syncedLyrics);
+  }
+};
+
+/* =====================================================================
+ * 4c) LrcEditor : เคาะจังหวะเพื่อบันทึกเวลา แล้ว Export เป็น .lrc
+ *     เวลาทุกค่าในตัวแก้ไขคือเวลาจริงของเพลง (offset ถูกรวมเข้าไปแล้ว)
+ * ===================================================================== */
+class LrcEditor {
+  constructor(app) {
+    this.app = app;
+    this.ui = app.ui;
+    this.item = null;       // null = ปิดอยู่
+    this.rows = [];
+    this.cursor = 0;
+    this.bind();
+  }
+
+  open() {
+    const item = this.app.queue.current;
+    if (!item) return this.ui.toast('เลือกเพลงก่อน');
+    const { el } = this.ui;
+    this.item = item;
+    this.rows = item.draft || this.fromLrc(item);
+    this.cursor = 0;
+    el.editorPanel.hidden = false;
+    el.queuePanel.hidden = el.searchPanel.hidden = el.libraryPanel.hidden = true;
+    document.querySelector('.tabs').hidden = true;
+    document.querySelector('.app').classList.add('editing');
+    this.rows.length ? this.showRows() : this.showText();
+  }
+
+  close() {
+    if (!this.item) return;
+    this.item = null;
+    this.ui.showTab('queue');
+  }
+
+  fromLrc(item) {
+    if (!item.lrc) return [];
+    const off = item.lrc.data.offset + item.userOffset;
+    const rows = [];
+    for (const l of item.lrc.data.lines) {
+      // บรรทัดว่าง = เวลาจบของท่อนก่อนหน้า
+      if (!l.text) { if (rows.length) rows[rows.length - 1].end = l.time - off; continue; }
+      rows.push({
+        text: l.text, time: l.time - off, end: l.end == null ? null : l.end - off,
+        words: l.words ? l.words.map(w => ({ text: w.text, time: w.time - off })) : null
+      });
+    }
+    return rows;
+  }
+
+  showText() {
+    const { el } = this.ui;
+    this.typing = true;
+    el.editorText.hidden = el.textBar.hidden = false;
+    el.tapBar.hidden = el.editorRows.hidden = true;
+    el.editorText.value = this.rows.map(r => r.text).join('\n');
+    el.editorHelp.textContent = 'ใส่เนื้อร้อง บรรทัดละ 1 ท่อน';
+  }
+
+  // บรรทัดที่ข้อความไม่เปลี่ยน จะเก็บเวลาเดิมไว้
+  readText() {
+    const old = [...this.rows];
+    const rows = this.ui.el.editorText.value.split('\n').map(t => t.trim()).filter(Boolean).map(text => {
+      const i = old.findIndex(r => r && r.text === text);
+      if (i < 0) return { text, time: null, end: null, words: null };
+      const row = old[i];
+      old[i] = null;
+      return row;
+    });
+    if (!rows.length) return this.ui.toast('ยังไม่มีเนื้อร้อง');
+    this.rows = this.item.draft = rows;
+    this.cursor = 0;
+    this.showRows();
+  }
+
+  showRows() {
+    const { el } = this.ui;
+    this.typing = false;
+    el.editorText.hidden = el.textBar.hidden = true;
+    el.tapBar.hidden = el.editorRows.hidden = false;
+    el.editorHelp.textContent = 'เล่นเพลง แล้วกด Space หรือ Enter ตอนเริ่มร้องบรรทัดที่กรอบเหลือง';
+    this.render();
+  }
+
+  render() {
+    const box = this.ui.el.editorRows;
+    box.replaceChildren(...this.rows.map((r, i) => {
+      const row = this.ui.make('div', 'row' + (i === this.cursor ? ' cursor' : ''));
+      row.dataset.index = i;
+      const time = this.ui.make('time', '', r.time === null ? '--:--.--' : LrcWriter.stamp(r.time));
+      row.append(time, this.ui.make('span', '', r.text + (r.end !== null ? ' ⏹' : '')));
+      for (const [delta, label] of [[-0.1, '−'], [0.1, '+']]) {
+        const b = this.ui.make('button', '', label);
+        b.dataset.delta = delta;
+        b.title = `เวลา ${label}0.1 วินาที`;
+        b.disabled = r.time === null;
+        row.append(b);
+      }
+      return row;
+    }));
+    box.querySelector('.cursor')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ย้ายเวลาของทั้งบรรทัด รวมคำย่อยและเวลาจบ
+  setTime(row, time) {
+    const delta = row.time === null ? 0 : time - row.time;
+    row.words = row.words?.map(w => ({ text: w.text, time: w.time + delta })) || null;
+    if (row.end !== null) row.end += delta;
+    row.time = time;
+    this.item.draft = this.rows;
+  }
+
+  tap() {
+    const row = this.rows[this.cursor];
+    if (!row) return this.ui.toast('ครบทุกบรรทัดแล้ว กด Export หรือ "ใช้กับเพลงนี้"');
+    this.setTime(row, this.app.player.time);
+    row.end = null;
+    this.cursor++;
+    this.render();
+    if (this.app.player.paused) this.app.player.play();
+  }
+
+  markEnd() {
+    const row = this.rows[this.cursor - 1];
+    if (!row || row.time === null || this.app.player.time <= row.time) return;
+    row.end = this.app.player.time;
+    this.render();
+  }
+
+  undo() {
+    if (!this.cursor) return;
+    const row = this.rows[--this.cursor];
+    this.app.player.seek((row.time ?? this.app.player.time) - 3);
+    this.render();
+  }
+
+  restart() {
+    this.cursor = 0;
+    this.app.player.seek(0);
+    this.app.player.play();
+    this.render();
+  }
+
+  text() {
+    const meta = this.item.lrc?.data.meta || {};
+    return LrcWriter.write(this.rows, { ...meta, ti: meta.ti || this.item.name });
+  }
+
+  // ยืนยันก่อนถ้ายังมีบรรทัดที่ไม่มีเวลา (จะถูกตัดออก)
+  complete() {
+    const missing = this.rows.filter(r => r.time === null).length;
+    if (missing === this.rows.length) { this.ui.toast('ยังไม่ได้เคาะจังหวะ'); return false; }
+    return !missing || confirm(`มี ${missing} บรรทัดที่ยังไม่ได้เคาะ และจะไม่ถูกบันทึก ทำต่อหรือไม่?`);
+  }
+
+  apply() {
+    if (!this.complete()) return;
+    const item = this.item;
+    item.lrc = { name: item.name + '.lrc', data: LrcParser.parse(this.text()) };
+    item.userOffset = 0;
+    delete item.draft;
+    this.rows = this.fromLrc(item);
+    this.app.showSong();
+    this.render();
+    this.ui.toast('ใช้เนื้อร้องใหม่แล้ว (กด Export หากต้องการเก็บเป็นไฟล์)');
+  }
+
+  export() {
+    if (!this.complete()) return;
+    const url = URL.createObjectURL(new Blob([this.text()], { type: 'text/plain;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), {
+      href: url, download: this.item.name.replace(/[\\/:*?"<>|]/g, '_') + '.lrc'
+    });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  bind() {
+    const { el } = this.ui;
+    el.editBtn.onclick = () => this.item ? this.close() : this.open();
+    el.editorClose.onclick = () => this.close();
+    el.textDone.onclick = () => this.readText();
+    el.tapText.onclick = () => this.showText();
+    // ใช้ pointerdown เพื่อให้เวลาแม่นกว่า click (click เกิดตอนปล่อยนิ้ว)
+    el.tapBtn.onpointerdown = e => { if (e.button === 0) this.tap(); };
+    el.tapUndo.onclick = () => this.undo();
+    el.tapEnd.onclick = () => this.markEnd();
+    el.tapRestart.onclick = () => this.restart();
+    el.tapPlay.onclick = () => this.app.player.toggle();
+    el.tapApply.onclick = () => this.apply();
+    el.tapExport.onclick = () => this.export();
+
+    el.editorRows.onclick = e => {
+      const row = e.target.closest('.row');
+      if (!row) return;
+      const i = Number(row.dataset.index);
+      const data = this.rows[i];
+      const delta = Number(e.target.dataset.delta || 0);
+      if (delta) this.setTime(data, Math.max(0, data.time + delta));
+      else {                       // เลือกบรรทัด แล้วย้อนไปก่อนหน้าเล็กน้อย
+        this.cursor = i;
+        if (data.time !== null) this.app.player.seek(data.time - 2);
+      }
+      this.render();
+    };
+
+    // capture phase: รับคีย์ก่อนคีย์ลัดปกติ และกันไม่ให้ Space ไปกดปุ่มที่โฟกัสอยู่
+    const keys = ['Space', 'Enter', 'NumpadEnter', 'Backspace', 'KeyE'];
+    const mine = e => this.item && !this.typing && keys.includes(e.code) &&
+      !e.ctrlKey && !e.metaKey && !e.altKey && !['INPUT', 'TEXTAREA'].includes(e.target.tagName);
+    window.addEventListener('keydown', e => {
+      if (!mine(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (e.code === 'Backspace') this.undo();
+      else if (e.code === 'KeyE') this.markEnd();
+      else this.tap();
+    }, true);
+    window.addEventListener('keyup', e => { if (mine(e)) e.preventDefault(); }, true);
+  }
+}
+
+/* =====================================================================
+ * 4d) TvLink (หน้าต่างหลัก) : ส่งสถานะไปหน้าต่าง TV ผ่าน BroadcastChannel
+ *     ข้อความ: {type:'song'} ข้อมูลเพลง+เนื้อร้อง, {type:'state'} เวลา/เล่น/บรรทัด/offset
+ * ===================================================================== */
+class TvLink {
+  constructor(app) {
+    this.app = app;
+    this.last = { sent: 0 };
+    try { this.sid = sessionStorage.getItem('karaoke.sid'); } catch {}
+    this.sid ||= Math.random().toString(36).slice(2, 10);   // แยกช่องของแต่ละ Control Panel
+    try { sessionStorage.setItem('karaoke.sid', this.sid); } catch {}
+    if (!window.BroadcastChannel) return;
+
+    this.channel = new BroadcastChannel('karaoke-' + this.sid);
+    this.channel.onmessage = e => { if (e.data.type === 'hello') this.song(); };
+    setInterval(() => this.state(), 500);                   // heartbeat
+    window.addEventListener('pagehide', () => this.channel.postMessage({ type: 'bye' }));
+    this.song();                                            // กรณีรีโหลดขณะ TV เปิดอยู่
+  }
+
+  open() {
+    if (!this.channel) return this.app.ui.toast('เบราว์เซอร์นี้ไม่รองรับ BroadcastChannel');
+    const win = window.open(location.href.split('#')[0] + '#tv=' + this.sid, 'karaoke-tv-' + this.sid);
+    if (!win) this.app.ui.toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ กรุณาอนุญาต Pop-up');
+    else win.focus();
+  }
+
+  song() {
+    if (!this.channel) return;
+    const item = this.app.queue.current;
+    this.channel.postMessage({
+      type: 'song',
+      song: item && { id: item.id, name: item.name, videoId: item.videoId, lrc: item.lrc, category: item.category }
+    });
+    this.state(true);
+  }
+
+  state(force = false) {
+    if (!this.channel) return;
+    const { player, queue, ui } = this.app;
+    const item = queue.current;
+    const time = player.time, playing = !!item && !player.paused, now = Date.now();
+    // จำกัดความถี่ แต่ส่งทันทีเมื่อมีการ seek
+    const expected = this.last.time + (this.last.playing ? (now - this.last.sent) / 1000 : 0);
+    if (!force && now - this.last.sent < 200 && Math.abs(time - expected) < 0.3) return;
+    this.last = { time, playing, sent: now };
+
+    const offset = item?.lrc ? this.app.totalOffset(item) : 0;
+    const line = item?.lrc ? LrcParser.findIndex(item.lrc.data.lines, time, offset) : -1;
+    this.channel.postMessage({
+      type: 'state', songId: item?.id ?? null, time, playing, offset,
+      lineIndex: line, lineText: item?.lrc?.data.lines[line]?.text ?? '',
+      fontScale: this.app.fontScale, lyricsHidden: ui.lyricsHidden, sentAt: now
+    });
+  }
+}
+
+/* =====================================================================
+ * 4e) TvDisplay (หน้าต่าง TV) : แสดงตามหน้าต่างหลัก ปิดเสียง และไม่บันทึกข้อมูลใดๆ
+ * ===================================================================== */
+const TvDisplay = {
+  init(sid) {
+    document.body.classList.add('tv');
+    this.ui = new UIRenderer();
+    const noop = () => {};
+    this.player = new YouTubeEngine({ onTime: noop, onState: noop, onEnded: noop, onError: text => this.ui.toast(text) });
+    this.player.muted = true;
+    this.song = null;
+    this.state = null;
+    this.lastSeek = 0;
+
+    const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+    this.ui.el.tvFullscreen.onclick = full;
+    this.ui.el.stage.ondblclick = full;
+    document.addEventListener('fullscreenchange', () => {
+      document.querySelector('.tv-bar').hidden = !!document.fullscreenElement;
+      this.ui.scrollToActive('auto');
+    });
+    window.addEventListener('resize', () => this.ui.scrollToActive('auto'));
+    window.addEventListener('pagehide', () => this.player.unload());
+
+    this.waiting('กำลังเชื่อมต่อกับหน้าต่างหลัก…');
+    if (!window.BroadcastChannel) return this.waiting('เบราว์เซอร์นี้ไม่รองรับ BroadcastChannel');
+    this.channel = new BroadcastChannel('karaoke-' + sid);
+    this.channel.onmessage = e => this.receive(e.data);
+    this.channel.postMessage({ type: 'hello' });
+
+    const frame = () => { this.tick(); requestAnimationFrame(frame); };
+    frame();
+  },
+
+  waiting(text) {
+    this.ui.el.message.replaceChildren(this.ui.make('strong', '', text));
+    this.ui.el.message.hidden = false;
+  },
+
+  receive(msg) {
+    if (msg.type === 'song') this.load(msg.song);
+    else if (msg.type === 'state') {
+      this.state = msg;
+      if (msg.lyricsHidden !== this.ui.lyricsHidden) {
+        this.ui.lyricsHidden = msg.lyricsHidden;
+        this.ui.showLyrics(!msg.lyricsHidden && !!this.ui.lineNodes.length);
+      }
+      document.documentElement.style.setProperty('--lyric-scale', msg.fontScale);
+      this.follow();
+    } else if (msg.type === 'bye') {
+      this.load(null);
+      this.waiting('หน้าต่างหลักถูกปิด');
+    }
+  },
+
+  load(song) {
+    // เพลงเดิม (เช่น แก้เนื้อร้อง) ไม่ต้องโหลดวิดีโอใหม่
+    const same = song && this.song && song.id === this.song.id;
+    this.song = song;
+    if (!same) {
+      this.state = null;
+      this.player.unload();
+      if (song) this.player.load(song, false);
+    }
+    this.ui.renderSong(song);
+    this.ui.renderLyrics(song);
+    if (!song) this.waiting('🎤 รอเพลงถัดไป');
+    else this.ui.el.message.hidden = true;
+  },
+
+  // เวลาปัจจุบัน = เวลาที่ได้รับ + เวลาที่ผ่านไป (หยุดเดาถ้าเงียบเกิน 3 วินาที)
+  now() {
+    const s = this.state;
+    return s.time + (s.playing ? Math.min((Date.now() - s.sentAt) / 1000, 3) : 0);
+  },
+
+  // ให้วิดีโอของ TV ตามหน้าต่างหลัก
+  follow() {
+    if (!this.song || this.song.id !== this.state.songId) return;
+    const { playing } = this.state;
+    if (playing && this.player.paused) this.player.play();
+    else if (!playing && !this.player.paused) this.player.pause();
+    const limit = 1;
+    if (Math.abs(this.player.time - this.now()) > limit && Date.now() - this.lastSeek > 1000) {
+      this.lastSeek = Date.now();
+      this.player.seek(this.now());
+      if (!playing) this.player.pause();
+    }
+  },
+
+  tick() {
+    const lines = this.song?.lrc?.data.lines;
+    if (!lines || !this.state || this.song.id !== this.state.songId) return;
+    const time = this.now();
+    this.ui.highlight(LrcParser.findIndex(lines, time, this.state.offset));
+    this.ui.paint(time + this.state.offset);
+  }
+};
+
+/* =====================================================================
+ * 4f) แนวเพลง : ใช้เป็นคำค้นเพิ่มเติม (เพิ่ม/ลบรายการได้ตามต้องการ)
+ * ===================================================================== */
+const GENRES = {
+  'เพลงไทย': ['ลูกทุ่ง', 'หมอลำ', 'ลูกกรุง', 'สุนทราภรณ์', 'สตริง', 'เพื่อชีวิต', 'รำวง', 'สามช่า', 'เพลงใต้', 'คำเมือง'],
+  'แนวดนตรี': ['ป๊อป', 'ร็อก', 'อินดี้', 'แร็ป ฮิปฮอป', 'อาร์แอนด์บี', 'โซล', 'แจ๊ส', 'บลูส์', 'เร็กเก้', 'สกา',
+    'อีดีเอ็ม แดนซ์', 'โฟล์ก อะคูสติก', 'คันทรี', 'เมทัล', 'พังก์', 'ละติน', 'คลาสสิก', 'บรรเลง'],
+  'ต่างประเทศ': ['เพลงสากล', 'K-Pop', 'J-Pop', 'เพลงจีน', 'เพลงลาว', 'เพลงเวียดนาม', 'เพลงอินเดีย'],
+  'ยุค / โอกาส': ['เพลงยุค 70', 'เพลงยุค 80', 'เพลงยุค 90', 'เพลงยุค 2000', 'เพลงฮิตใหม่ล่าสุด', 'เพลงรัก', 'เพลงอกหัก',
+    'เพลงประกอบละคร ภาพยนตร์', 'เพลงอนิเมะ', 'เพลงเด็ก', 'เพลงธรรมะ', 'เพลงปีใหม่', 'เพลงสงกรานต์', 'เพลงวันเกิด']
+};
+
+/* =====================================================================
+ * 4g) Library : เพลงถูกใจ และเพลย์ลิสต์ (เก็บใน LocalStorage)
+ * ===================================================================== */
+const Library = {
+  favorites: [],
+  playlists: [],
+
+  load() {
+    const read = key => {
+      try { const v = JSON.parse(localStorage.getItem('karaoke.' + key) || '[]'); return Array.isArray(v) ? v : []; }
+      catch { return []; }
+    };
+    this.favorites = read('favorites');
+    this.playlists = read('playlists');
+  },
+  save() {
+    Utils.save('favorites', JSON.stringify(this.favorites));
+    Utils.save('playlists', JSON.stringify(this.playlists));
+  },
+  // เก็บเฉพาะข้อมูลเพลง ไม่เก็บ id ของคิว
+  copy({ videoId, name, channel = '', category = 'karaoke', lrc = null, userOffset = 0 }) {
+    return { videoId, name, channel, category, lrc, userOffset };
+  },
+  isFavorite(videoId) { return this.favorites.some(s => s.videoId === videoId); },
+  toggleFavorite(song) {
+    const on = !this.isFavorite(song.videoId);
+    if (on) this.favorites.unshift(this.copy(song));
+    else this.favorites = this.favorites.filter(s => s.videoId !== song.videoId);
+    this.save();
+    return on;
+  },
+  create(name) {
+    let list = this.playlists.find(p => p.name === name);
+    if (!list) this.playlists.push(list = { name, songs: [] });
+    this.save();
+    return list;
+  },
+  // คืน false ถ้ามีเพลงนี้อยู่แล้ว
+  addTo(list, song) {
+    if (list.songs.some(s => s.videoId === song.videoId)) return false;
+    list.songs.push(this.copy(song));
+    this.save();
+    return true;
+  }
+};
+
+/* =====================================================================
+ * 4h) QrCode : สร้าง QR (Version 4, ECC ระดับ L, byte mode รองรับ 78 ไบต์)
+ * ===================================================================== */
+const QrCode = {
+  SIZE: 33,
+
+  // Reed-Solomon บน GF(256) สร้าง error correction codewords
+  errorCorrection(data, count) {
+    const mul = (x, y) => {
+      let z = 0;
+      for (let i = 7; i >= 0; i--) z = ((z << 1) ^ ((z >>> 7) * 0x11D)) ^ (((y >>> i) & 1) * x);
+      return z;
+    };
+    const divisor = new Array(count).fill(0);
+    divisor[count - 1] = 1;
+    for (let i = 0, root = 1; i < count; i++, root = mul(root, 2)) {
+      for (let j = 0; j < count; j++) divisor[j] = mul(divisor[j], root) ^ (divisor[j + 1] || 0);
+    }
+    const rest = new Array(count).fill(0);
+    for (const byte of data) {
+      const factor = byte ^ rest.shift();
+      rest.push(0);
+      divisor.forEach((d, i) => { rest[i] ^= mul(d, factor); });
+    }
+    return rest;
+  },
+
+  matrix(text) {
+    const bytes = [...new TextEncoder().encode(text)];
+    if (bytes.length > 78) throw new Error('ข้อความยาวเกินไปสำหรับ QR');
+    const bits = [];
+    const push = (value, length) => { for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1); };
+    push(4, 4);
+    push(bytes.length, 8);
+    bytes.forEach(b => push(b, 8));
+    push(0, 4);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+    for (let pad = 0xEC; data.length < 80; pad ^= 0xEC ^ 0x11) data.push(pad);
+    const words = data.concat(this.errorCorrection(data, 20));
+
+    const n = this.SIZE;
+    const dark = Array.from({ length: n }, () => new Array(n).fill(false));
+    const fixed = Array.from({ length: n }, () => new Array(n).fill(false));
+    const set = (x, y, on) => { if (x >= 0 && y >= 0 && x < n && y < n) { dark[y][x] = !!on; fixed[y][x] = true; } };
+    // สี่เหลี่ยมซ้อน (ใช้กับ finder และ alignment pattern)
+    const square = (cx, cy, radius, light) => {
+      for (let dy = -radius; dy <= radius; dy++)
+        for (let dx = -radius; dx <= radius; dx++)
+          set(cx + dx, cy + dy, !light.includes(Math.max(Math.abs(dx), Math.abs(dy))));
+    };
+    for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    square(3, 3, 4, [2, 4]); square(n - 4, 3, 4, [2, 4]); square(3, n - 4, 4, [2, 4]);
+    square(26, 26, 2, [1]);
+
+    // ข้อมูลรูปแบบ: ECC L + mask 0
+    let rem = 8;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const format = ((8 << 10) | rem) ^ 0x5412;
+    const bit = i => (format >>> i) & 1;
+    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) set(n - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) set(8, n - 15 + i, bit(i));
+    set(8, n - 8, true);
+
+    // วางข้อมูลแบบซิกแซกจากมุมขวาล่าง พร้อม mask 0
+    let k = 0;
+    for (let right = n - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < n; v++) {
+        for (let j = 0; j < 2; j++) {
+          const x = right - j;
+          const y = ((right + 1) & 2) === 0 ? n - 1 - v : v;
+          if (fixed[y][x]) continue;
+          const value = k < words.length * 8 ? (words[k >>> 3] >>> (7 - (k & 7))) & 1 : 0;
+          k++;
+          dark[y][x] = !!(value ^ ((x + y) % 2 === 0));
+        }
+      }
+    }
+    return dark;
+  },
+
+  draw(canvas, text) {
+    const matrix = this.matrix(text), scale = 8, quiet = 4;
+    canvas.width = canvas.height = (this.SIZE + quiet * 2) * scale;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = '#000';
+    matrix.forEach((row, y) => row.forEach((on, x) => {
+      if (on) g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+    }));
+  }
+};
+
+/* =====================================================================
+ * 4h-2) PeerLink : เชื่อมทีวีกับมือถือโดยไม่ต้องมีคอม (WebRTC ผ่าน PeerJS)
+ *       เซิร์ฟเวอร์กลางของ PeerJS ใช้แค่จับคู่ ข้อมูลคำสั่งวิ่งตรงระหว่างอุปกรณ์
+ * ===================================================================== */
+const PeerLink = {
+  URL: 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
+  load() {
+    this.ready = this.ready || new Promise((resolve, reject) => {
+      if (window.Peer) return resolve();
+      const tag = document.createElement('script');
+      tag.src = this.URL;
+      tag.onload = resolve;
+      tag.onerror = () => { this.ready = null; tag.remove(); reject(new Error('offline')); };
+      document.head.append(tag);
+    });
+    return this.ready;
+  },
+  newId() {
+    return 'kr' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+};
+
+/* =====================================================================
+ * 4i) RemoteHost (ฝั่งคอม) : ส่งสถานะให้ server.py และทำตามคำสั่งจากมือถือ
+ * ===================================================================== */
+class RemoteHost {
+  constructor(app) {
+    this.app = app;
+    this.info = null;
+    this.search = null;       // ผลค้นหาล่าสุดที่มือถือขอ
+    const $ = id => document.getElementById(id);
+    const QR_SECONDS = 5;       // แก้ตัวเลขนี้ถ้าต้องการให้แสดงนานขึ้น
+    let timer = 0;
+    const close = () => { clearInterval(timer); $('qrModal').hidden = true; };
+    this.peer = null;
+    this.conns = new Set();
+    const showQr = async () => {
+      if (location.protocol === 'file:') return app.ui.toast('ต้องเปิดผ่านลิงก์ http/https ก่อนจึงใช้รีโมทได้');
+      await this.ready;                              // รอให้รู้ก่อนว่ามี server.py หรือไม่
+      let url;
+      if (this.info) {
+        if (!this.info.lan) return app.ui.toast('คอมยังไม่ได้ต่อ Wi-Fi หรือ LAN');
+        url = this.info.url;
+      } else {
+        try { url = await this.startPeer(); }
+        catch { return app.ui.toast('เชื่อมต่อบริการรีโมทไม่ได้ ตรวจอินเทอร์เน็ต แล้วลองใหม่'); }
+      }
+      try { QrCode.draw($('qrCanvas'), url); }
+      catch { return app.ui.toast('ลิงก์ยาวเกินไปสำหรับ QR ให้ตั้งชื่อ repository ให้สั้นลง'); }
+      $('qrUrl').textContent = url;
+      $('qrReset').hidden = !!this.info;
+      $('qrModal').hidden = false;
+      // ปิดเองใน 5 วินาที พร้อมนับถอยหลังให้เห็น
+      clearInterval(timer);
+      const end = Date.now() + QR_SECONDS * 1000;
+      const tick = () => {
+        const left = Math.ceil((end - Date.now()) / 1000);
+        if (left <= 0) return close();
+        $('qrTimer').textContent = `ปิดเองใน ${left} วินาที`;
+      };
+      tick();
+      timer = setInterval(tick, 200);
+    };
+    $('qrClose').onclick = close;
+    $('remoteBtn').onclick = showQr;
+    $('qrReset').onclick = () => {
+      close();
+      this.stopPeer();
+      Utils.save('peer', PeerLink.newId());
+      showQr();
+    };
+    this.ready = this.connect();
+  }
+
+  // ---------- โหมดออนไลน์ (ไม่มีคอม) ----------
+  async startPeer() {
+    let id = null;
+    try { id = localStorage.getItem('karaoke.peer'); } catch {}
+    if (!id) { id = PeerLink.newId(); Utils.save('peer', id); }
+    if (!this.peer) {
+      await PeerLink.load();
+      await new Promise((resolve, reject) => {
+        const peer = new window.Peer(id);
+        this.peer = peer;
+        const timeout = setTimeout(() => fail(new Error('timeout')), 10000);
+        const fail = err => { clearTimeout(timeout); if (this.peer === peer) this.stopPeer(); reject(err); };
+        peer.on('open', () => { clearTimeout(timeout); resolve(); });
+        peer.on('error', fail);
+        peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 3000));
+        peer.on('connection', conn => this.accept(conn));
+      });
+      this.timer = setInterval(() => this.broadcast(), 700);
+    }
+    return location.href.split('#')[0] + '#p=' + id;
+  }
+
+  stopPeer() {
+    clearInterval(this.timer);
+    this.conns.clear();
+    if (this.peer) this.peer.destroy();
+    this.peer = null;
+  }
+
+  accept(conn) {
+    if (this.conns.size >= 8) return conn.close();
+    conn.on('open', () => { this.conns.add(conn); conn.send(this.snapshot()); });
+    conn.on('data', c => { if (c && typeof c === 'object') this.run(c); });
+    conn.on('close', () => this.conns.delete(conn));
+    conn.on('error', () => this.conns.delete(conn));
+  }
+
+  broadcast() {
+    const state = this.snapshot();
+    this.conns.forEach(conn => { if (conn.open) conn.send(state); });
+  }
+
+  async connect() {
+    if (!location.protocol.startsWith('http')) return;
+    try {
+      const res = await fetch('/api/info');
+      if (!res.ok) throw new Error(res.status);
+      this.info = await res.json();
+      this.loop();
+    } catch {
+      // ไม่มี server.py: ถ้าเคยเปิดรีโมทไว้ ให้เชื่อมต่อใหม่อัตโนมัติ (มือถือไม่ต้องสแกนซ้ำ)
+      let used = false;
+      try { used = !!localStorage.getItem('karaoke.peer'); } catch {}
+      if (used) this.startPeer().catch(() => {});
+    }
+  }
+
+  snapshot() {
+    const { app } = this;
+    const current = app.queue.current;
+    return {
+      mode: app.category,
+      hasKey: !!app.apiKey(),
+      current: current && { id: current.id, name: current.name },
+      playing: !!current && !app.player.paused,
+      volume: Number(app.ui.el.volume.value),
+      queue: app.queue.list(app.category).map(({ id, name }) => ({ id, name })),
+      search: this.search && { q: this.search.q, message: this.search.message, items: this.search.items.map(v => v.title) }
+    };
+  }
+
+  async loop() {
+    try {
+      const res = await fetch('/api/host?token=' + this.info.token, { method: 'POST', body: JSON.stringify(this.snapshot()) });
+      // server เปิดใหม่ รหัสเปลี่ยน
+      if (res.status === 403) return this.connect();
+      (await res.json()).commands.forEach(c => this.run(c));
+    } catch {}
+    setTimeout(() => this.loop(), 700);
+  }
+
+  run(c) {
+    const { app } = this;
+    const item = app.queue.get(c.id);
+    switch (c.type) {
+      case 'toggle': app.togglePlay(); break;
+      case 'next': app.step(1); break;
+      case 'prev': app.previous(); break;
+      case 'volume': {
+        const v = Math.min(1, Math.max(0, Number(c.value) || 0));
+        app.ui.el.volume.value = v;
+        app.ui.el.volume.oninput();
+        break;
+      }
+      case 'mode': app.setCategory(c.value); break;
+      case 'key': {        // ส่ง API key จากมือถือ ไม่ต้องพิมพ์ด้วยรีโมททีวี
+        const key = String(c.value || '').trim();
+        if (!/^[\w-]{20,100}$/.test(key)) break;
+        app.ui.el.apiKey.value = key;
+        Utils.save('apiKey', key);
+        app.ui.toast('บันทึก API key จากมือถือแล้ว');
+        break;
+      }
+      case 'select': if (item) app.select(item, true); break;
+      case 'playNext': if (item) { app.queue.playNext(item.id); app.refresh(); } break;
+      case 'remove': if (item) app.remove(item.id); break;
+      case 'search': this.find(String(c.q || '').slice(0, 200)); break;
+      case 'add': {
+        const found = this.search?.q === c.q && this.search.items[c.index];
+        if (found) app.addSong({ videoId: found.videoId, name: found.title, channel: found.channel, category: this.search.category });
+        break;
+      }
+    }
+  }
+
+  async find(q) {
+    const { app } = this;
+    if (/^https?:\/\//i.test(q)) {
+      if (OnlineService.youtubeId(q)) app.search(q);
+      this.search = { q, items: [], message: OnlineService.youtubeId(q) ? 'เพิ่มลิงก์เข้าคิวแล้ว' : 'ใช้ได้เฉพาะลิงก์ YouTube' };
+      return;
+    }
+    const category = app.category;
+    const result = this.search = { q, category, items: [], message: 'กำลังค้นหา…' };
+    const key = app.apiKey();
+    if (!key) { result.message = 'ยังไม่ได้ตั้ง API key (ตั้งได้ที่ด้านล่าง หรือวางลิงก์ YouTube แทน)'; return; }
+    try {
+      result.items = await OnlineService.searchYouTube(category === 'karaoke' ? q + ' คาราโอเกะ' : q, key);
+      result.message = result.items.length ? '' : 'ไม่พบเพลง';
+    } catch (err) { result.message = 'ค้นหาไม่สำเร็จ: ' + err.message; }
+  }
+}
+
+/* =====================================================================
+ * 4j) RemoteControl (ฝั่งมือถือ) : หน้ารีโมท เปิดด้วย #remote=...
+ * ===================================================================== */
+const RemoteControl = {
+  init(token, peerId) {
+    this.token = token;
+    this.peerId = peerId;
+    document.body.classList.add('remote-page');
+    const root = document.getElementById('remote');
+    root.hidden = false;
+    const make = (tag, cls, text) => UIRenderer.prototype.make(tag, cls, text);
+    const button = (label, onClick) => Object.assign(make('button', '', label), { onclick: onClick });
+    const bar = (...nodes) => { const d = make('div', 'bar'); d.append(...nodes); return d; };
+    this.make = make; this.button = button; this.bar = bar;
+
+    this.title = make('strong', '', 'กำลังเชื่อมต่อ…');
+    this.play = button('▶ เล่น', () => this.send({ type: 'toggle' }));
+    this.play.className = 'primary';
+    this.volume = Object.assign(make('input'), { type: 'range', min: 0, max: 1, step: 0.05, ariaLabel: 'ระดับเสียง' });
+    this.volume.onchange = () => this.send({ type: 'volume', value: this.volume.value });
+    const now = make('div', 'now');
+    now.append(this.title, bar(button('⏮', () => this.send({ type: 'prev' })), this.play,
+      button('⏭ ข้าม', () => this.send({ type: 'next' }))), bar(make('span', '', '🔊 เสียง'), this.volume));
+
+    this.modes = { karaoke: button('🎤 คาราโอเกะ', () => this.send({ type: 'mode', value: 'karaoke' })),
+                   listen: button('🎧 ฟังเพลง', () => this.send({ type: 'mode', value: 'listen' })) };
+    const input = Object.assign(make('input', 'field'), { type: 'search', placeholder: 'ค้นหาเพลง / วางลิงก์ YouTube', required: true });
+    const form = make('form');
+    form.append(input, make('button', 'primary', 'ค้นหา'));
+    form.onsubmit = e => { e.preventDefault(); input.blur(); this.send({ type: 'search', q: input.value.trim() }); };
+
+    this.results = make('div');
+    this.queue = make('div');
+    const keyInput = Object.assign(make('input', 'field'), { type: 'password', placeholder: 'วาง YouTube API key', required: true, autocomplete: 'off' });
+    const keyForm = make('form');
+    keyForm.append(keyInput, make('button', '', 'ส่ง'));
+    keyForm.onsubmit = e => { e.preventDefault(); this.send({ type: 'key', value: keyInput.value.trim() }); keyInput.value = ''; };
+    this.keyBox = make('details');
+    this.keyBox.append(make('summary', 'hint', 'ตั้งค่า API key สำหรับค้นหา'), keyForm);
+
+    root.replaceChildren(now, bar(this.modes.karaoke, this.modes.listen), make('h3', '', 'ค้นหาเพลง'), form,
+      this.results, this.keyBox, make('h3', '', 'คิวเพลง'), this.queue);
+    this.peerId ? this.connectPeer() : this.poll();
+  },
+
+  // โหมดออนไลน์: ต่อตรงไปที่ทีวี และลองใหม่เองเมื่อหลุด
+  async connectPeer() {
+    let done = false, watch = 0;
+    const retry = () => {
+      if (done) return;
+      done = true;
+      clearInterval(watch);
+      this.conn = null;
+      this.title.textContent = 'ต่อกับทีวีไม่ได้ กำลังลองใหม่… (เปิดหน้าคาราโอเกะบนทีวีไว้)';
+      if (this.peer) this.peer.destroy();
+      setTimeout(() => this.connectPeer(), 3000);
+    };
+    try { await PeerLink.load(); } catch { return retry(); }
+    const peer = this.peer = new window.Peer();
+    const timeout = setTimeout(retry, 10000);
+    peer.on('error', () => { clearTimeout(timeout); retry(); });
+    peer.on('open', () => {
+      const conn = peer.connect(this.peerId, { reliable: true });
+      let heard = Date.now();
+      conn.on('open', () => {
+        clearTimeout(timeout);
+        this.conn = conn;
+        heard = Date.now();
+        // ทีวีส่งสถานะทุก 0.7 วินาที ถ้าเงียบนานแปลว่าหลุด (บางครั้ง close ไม่ถูกแจ้ง)
+        watch = setInterval(() => { if (Date.now() - heard > 5000) retry(); }, 1000);
+      });
+      conn.on('data', state => { heard = Date.now(); this.render(state); });
+      conn.on('close', retry);
+      conn.on('error', retry);
+    });
+  },
+
+  async send(command) {
+    if (this.peerId) {
+      if (this.conn) this.conn.send(command);
+      else this.title.textContent = 'ยังไม่ได้ต่อกับทีวี รอสักครู่';
+      return;
+    }
+    try {
+      const res = await fetch('/api/command?token=' + this.token, { method: 'POST', body: JSON.stringify(command) });
+      if (!res.ok) throw new Error(res.status);
+    } catch { this.title.textContent = 'ส่งคำสั่งไม่ได้ ลองสแกน QR ใหม่'; }
+  },
+
+  async poll() {
+    try {
+      const res = await fetch('/api/state?token=' + this.token, { cache: 'no-store' });
+      if (res.status === 404) this.title.textContent = 'รหัสหมดอายุ กรุณาสแกน QR ใหม่';
+      else {
+        const { online, state } = await res.json();
+        if (online && state) this.render(state);
+        else this.title.textContent = 'รอหน้าคาราโอเกะบนคอม…';
+      }
+    } catch { this.title.textContent = 'เชื่อมต่อคอมไม่ได้ ตรวจ Wi-Fi'; }
+    setTimeout(() => this.poll(), 1000);
+  },
+
+  render(s) {
+    this.title.textContent = s.current?.name || 'ยังไม่ได้เลือกเพลง';
+    this.keyBox.hidden = s.hasKey;
+    this.play.textContent = s.playing ? '❚❚ พัก' : '▶ เล่น';
+    if (document.activeElement !== this.volume) this.volume.value = s.volume;
+    for (const [mode, b] of Object.entries(this.modes)) b.classList.toggle('primary', mode === s.mode);
+
+    // วาดใหม่เฉพาะเมื่อข้อมูลเปลี่ยน ปุ่มจะได้ไม่ถูกแทนที่ระหว่างกำลังแตะ
+    const { make, button, bar } = this;
+    const card = (name, ...actions) => { const d = make('div', 'result'); d.append(make('div', '', name), bar(...actions)); return d; };
+    const searchKey = JSON.stringify(s.search);
+    if (searchKey !== this.searchKey) {
+      this.searchKey = searchKey;
+      const found = s.search;
+      this.results.replaceChildren(...(found ? [make('p', 'hint', found.message),
+        ...found.items.map((name, index) => card(name, button('＋ เข้าคิว', e => {
+          this.send({ type: 'add', q: found.q, index });
+          e.target.textContent = '✓ ส่งแล้ว';
+        })))] : []));
+    }
+    const queueKey = JSON.stringify([s.queue, s.current?.id]);
+    if (queueKey !== this.queueKey) {
+      this.queueKey = queueKey;
+      this.queue.replaceChildren(...(s.queue.length ? s.queue.map(({ id, name }) => card((id === s.current?.id ? '♪ ' : '') + name,
+        button('▶ เล่น', () => this.send({ type: 'select', id })),
+        button('⏭ แทรก', () => this.send({ type: 'playNext', id })),
+        button('✕ ลบ', () => this.send({ type: 'remove', id })))) : [make('p', 'hint', 'คิวว่าง')]));
+    }
+  }
+};
+
+/* =====================================================================
+ * 5) App : ตัวควบคุมกลาง เชื่อมทุกส่วนเข้าด้วยกันและรับ Event
+ * ===================================================================== */
+const App = {
+  init() {
+    this.ui = new UIRenderer();
+    this.queue = new QueueManager();
+    this.player = new YouTubeEngine({
+      onTime: () => this.sync(),
+      onState: () => this.refresh(),
+      onEnded: () => { if (!this.editor.item) this.step(1); },   // ระหว่างแก้เวลาไม่ข้ามเพลง
+      onError: text => this.ui.toast(text)
+    });
+    this.lrcTargetId = null;
+    this.searchSeq = 0;          // กันผลค้นหาเก่ามาทับผลใหม่
+
+    const volume = Utils.load('volume', 0.8);
+    this.ui.el.volume.value = volume;
+    this.player.volume = volume;
+    this.setFontScale(Utils.load('fontScale', 1));
+
+    this.bindControls();
+    this.bindQueue();
+    Library.load();
+    this.bindSearch();
+    this.bindLibrary();
+    this.bindKeyboard();
+    this.editor = new LrcEditor(this);
+    this.tv = new TvLink(this);
+    this.remoteHost = new RemoteHost(this);
+    this.ui.el.tvBtn.onclick = () => this.tv.open();
+
+    const resume = this.queue.restore();
+    let saved = null;
+    try { saved = localStorage.getItem('karaoke.category'); } catch {}
+    this.setCategory(resume?.category || saved || 'karaoke');
+    this.ui.el.modes.forEach(b => { b.onclick = () => this.setCategory(b.dataset.mode); });
+    if (resume) this.select(resume, false);
+    else this.showSong();
+  },
+
+  setCategory(category) {
+    this.category = category === 'listen' ? 'listen' : 'karaoke';
+    Utils.save('category', this.category);
+    this.ui.el.modes.forEach(b => b.classList.toggle('on', b.dataset.mode === this.category));
+    this.ui.el.query.placeholder = this.category === 'listen' ? '🔍 ค้นหาเพลงสำหรับฟัง หรือวางลิงก์' : '🔍 ค้นหาเพลงคาราโอเกะ หรือวางลิงก์';
+    this.searchSeq++;
+    this.ui.el.results.replaceChildren(this.ui.make('p', 'hint', 'พิมพ์ชื่อเพลงในช่องค้นหาด้านบน'));
+    this.ui.showTab('queue');
+    this.refresh();
+  },
+
+  /* ---------- การเล่นเพลง ---------- */
+  select(item, autoplay) {
+    if (!item) return;
+    if (this.editor?.item && this.editor.item !== item) this.editor.close();
+    this.queue.currentId = item.id;
+    if (this.category && item.category !== this.category) this.setCategory(item.category);
+    if (location.protocol === 'file:') this.ui.toast('ต้องเปิดผ่านลิงก์ http/https จึงจะเล่น YouTube ได้');
+    else this.player.load(item, autoplay);
+    this.showSong();
+  },
+  showSong() {
+    const item = this.queue.current;
+    if (this.editor?.item && this.editor.item !== item) this.editor.close();
+    this.ui.renderSong(item);
+    this.ui.renderLyrics(item);
+    this.refresh();
+    this.sync(true);
+    this.tv?.song();
+  },
+  refresh() {
+    this.queue.persist();
+    this.ui.renderQueue(this.queue, this.category, !this.player.paused);
+    this.ui.renderControls(this.queue, this.player.paused);
+    this.tv?.state(true);
+  },
+  sync(force = false) {
+    this.ui.renderTime(this.player.time, this.player.duration);
+    this.tv?.state();
+    const item = this.queue.current;
+    if (!item?.lrc) return;
+    const offset = this.totalOffset(item);
+    this.ui.highlight(LrcParser.findIndex(item.lrc.data.lines, this.player.time, offset), force === true);
+    this.ui.paint(this.player.time + offset);
+  },
+  totalOffset(item) { return item.lrc.data.offset + item.userOffset; },
+
+  togglePlay() {
+    if (!this.queue.current) this.select(this.queue.list(this.category)[0], true);
+    else this.player.toggle();
+  },
+  step(dir) {
+    const next = this.queue.neighbor(dir);
+    if (next) this.select(next, true);
+    else this.refresh();
+  },
+  previous() {
+    if (this.player.time > 3 || !this.queue.neighbor(-1)) this.player.seek(0);
+    else this.step(-1);
+  },
+  nudgeOffset(delta) {
+    const item = this.queue.current;
+    if (!item?.lrc) return;
+    item.userOffset = delta ? Math.round((item.userOffset + delta) * 10) / 10 : 0;
+    this.ui.renderControls(this.queue, this.player.paused);
+    this.queue.persist();
+    this.sync();
+    this.tv.state(true);
+  },
+  remove(id) {
+    const wasCurrent = id === this.queue.currentId;
+    const replacement = wasCurrent ? (this.queue.neighbor(1) || this.queue.neighbor(-1)) : null;
+    const wasPlaying = !this.player.paused;
+    this.queue.remove(id);
+    if (!wasCurrent) return this.refresh();
+    if (replacement) return this.select(replacement, wasPlaying);
+    this.queue.currentId = null;
+    this.player.unload();
+    this.showSong();
+  },
+
+  /* ---------- ปุ่มควบคุม ---------- */
+  bindControls() {
+    const { el } = this.ui;
+    el.playBtn.onclick = () => this.togglePlay();
+    el.prevBtn.onclick = () => this.previous();
+    el.nextBtn.onclick = () => this.step(1);
+    el.seekBar.oninput = () => this.player.seek(Number(el.seekBar.value));
+    el.volume.oninput = () => {
+      this.player.volume = Number(el.volume.value);
+      Utils.save('volume', el.volume.value);
+    };
+    el.offsetPlus.onclick = () => this.nudgeOffset(0.1);
+    el.offsetMinus.onclick = () => this.nudgeOffset(-0.1);
+    el.offsetReset.onclick = () => this.nudgeOffset(0);
+    el.lyrics.onclick = e => {
+      const node = e.target.closest('.line');
+      const item = this.queue.current;
+      if (!node || !item?.lrc) return;
+      const index = Number(node.dataset.index);
+      this.player.seek(item.lrc.data.lines[index].time - this.totalOffset(item) + 0.001);
+      this.ui.highlight(index, true);
+      this.player.play();
+    };
+    el.fontUp.onclick = () => this.setFontScale(this.fontScale + 0.1);
+    el.fontDown.onclick = () => this.setFontScale(this.fontScale - 0.1);
+    el.toggleLyrics.onclick = () => {
+      this.ui.lyricsHidden = !this.ui.lyricsHidden;
+      this.ui.showLyrics(!this.ui.lyricsHidden && !!this.ui.lineNodes.length);
+      this.tv.state(true);
+    };
+    el.fullscreenBtn.onclick = () => this.toggleFullscreen();
+    new ResizeObserver(() => this.ui.scrollToActive('auto')).observe(el.stage);
+    document.addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });
+  },
+  setFontScale(value) {
+    this.fontScale = Math.min(1.8, Math.max(0.6, Math.round(value * 10) / 10));
+    document.documentElement.style.setProperty('--lyric-scale', this.fontScale);
+    Utils.save('fontScale', this.fontScale);
+    this.tv?.state(true);
+    setTimeout(() => this.ui.scrollToActive(), 300);
+  },
+  toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else this.ui.el.stage.requestFullscreen?.();
+  },
+
+  /* ---------- คิวเพลง ---------- */
+  bindQueue() {
+    const { el } = this.ui;
+    const list = el.queueList;
+    let dragId = null;
+
+    list.addEventListener('click', e => {
+      const button = e.target.closest('[data-action]');
+      if (!button) return;
+      const id = Number(button.closest('.item').dataset.id);
+      switch (button.dataset.action) {
+        case 'play': this.select(this.queue.get(id), true); break;
+        case 'up': this.queue.shift(id, -1); this.refresh(); break;
+        case 'down': this.queue.shift(id, 1); this.refresh(); break;
+        case 'remove': this.remove(id); break;
+        case 'category': {
+          const item = this.queue.get(id);
+          item.category = item.category === 'listen' ? 'karaoke' : 'listen';
+          if (id === this.queue.currentId) { this.setCategory(item.category); this.showSong(); }
+          else this.refresh();
+          break;
+        }
+        case 'fav': Library.toggleFavorite(this.queue.get(id)); this.refresh(); break;
+        case 'list': this.pickPlaylist(this.queue.get(id)); break;
+        case 'next': this.queue.playNext(id); this.refresh(); this.ui.toast('เพลงถัดไป: ' + this.queue.get(id).name); break;
+        case 'find': this.openLyricSearch(this.queue.get(id)); break;
+      }
+    });
+    el.clearBtn.onclick = () => {
+      if (!confirm('ล้างคิวเพลงในหมวดนี้ทั้งหมด?')) return;
+      this.queue.clear(this.category);
+      if (this.queue.current) return this.refresh();
+      this.player.unload();
+      this.showSong();
+    };
+    el.queueFilter.oninput = () => this.ui.filterQueue();
+
+    const clearMarks = () => list.querySelectorAll('.drop-before, .drop-after')
+      .forEach(n => n.classList.remove('drop-before', 'drop-after'));
+    const isLowerHalf = (e, node) => {
+      const r = node.getBoundingClientRect();
+      return e.clientY > r.top + r.height / 2;
+    };
+    list.addEventListener('dragstart', e => {
+      const li = e.target.closest('.item');
+      if (!li) return;
+      dragId = Number(li.dataset.id);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(dragId));
+      li.classList.add('dragging');
+    });
+    list.addEventListener('dragover', e => {
+      const li = e.target.closest('.item');
+      if (dragId === null || !li) return;
+      e.preventDefault();
+      clearMarks();
+      li.classList.add(isLowerHalf(e, li) ? 'drop-after' : 'drop-before');
+    });
+    list.addEventListener('drop', e => {
+      const li = e.target.closest('.item');
+      if (dragId === null || !li) return;
+      e.preventDefault();
+      const targetId = Number(li.dataset.id);
+      if (targetId !== dragId) {
+        const from = this.queue.indexOf(dragId);
+        let to = this.queue.indexOf(targetId) + (isLowerHalf(e, li) ? 1 : 0);
+        if (from < to) to--;
+        this.queue.move(dragId, to);
+      }
+      dragId = null;
+      this.refresh();
+    });
+    list.addEventListener('dragend', () => { dragId = null; this.refresh(); });
+  },
+
+  /* ---------- ค้นหา ---------- */
+  apiKey() { return this.ui.el.apiKey.value.trim() || CONFIG.YOUTUBE_API_KEY; },
+
+  addSong(data) {
+    const item = this.queue.add({ category: this.category, ...data });
+    if (!this.queue.current) this.select(item, false);
+    else this.refresh();
+    this.ui.toast('เพิ่มเข้าคิวแล้ว: ' + item.name);
+    return item;
+  },
+
+  // ช่องเดียว: ลิงก์ YouTube → เพิ่มเลย, ข้อความ → ค้นหา
+  async search(text) {
+    const { ui } = this;
+    const box = ui.el.results;
+    const seq = ++this.searchSeq;
+
+    if (/^https?:\/\//i.test(text)) {
+      const videoId = OnlineService.youtubeId(text);
+      if (!videoId) return ui.toast('ใช้ได้เฉพาะลิงก์ YouTube');
+      ui.el.query.value = '';
+      let name = 'YouTube ' + videoId;
+      try {   // ขอชื่อคลิปโดยไม่ต้องใช้ key
+        const res = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId));
+        if (res.ok) name = (await res.json()).title || name;
+      } catch {}
+      this.addSong({ videoId, name });
+      return ui.showTab('queue');
+    }
+
+    ui.showTab('search');
+    const category = this.category;
+    const words = [text, ui.el.genre.value, category === 'karaoke' ? 'คาราโอเกะ' : ''].filter(Boolean).join(' ');
+    // เปิด YouTube ในแท็บใหม่ไว้เป็นทางสำรองเมื่อค้นในหน้านี้ไม่ได้
+    const fallback = message => {
+      const link = Object.assign(ui.make('a', '', 'เปิดค้นหาใน YouTube ↗'), {
+        href: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(words), target: '_blank', rel: 'noopener'
+      });
+      const p = ui.make('p', 'hint', message + ' · ');
+      p.append(link, ' แล้วคัดลอกลิงก์มาวางในช่องค้นหา');
+      box.replaceChildren(p);
+    };
+    const key = this.apiKey();
+    if (!key) {
+      ui.el.keyBox.open = true;
+      return fallback('ยังไม่ได้ตั้ง API key (ใส่ด้านล่าง)');
+    }
+
+    box.replaceChildren(ui.make('p', 'hint', 'กำลังค้นหา…'));
+    try {
+      const found = await OnlineService.searchYouTube(words, key);
+      if (seq !== this.searchSeq) return;
+      ui.renderResults(box, found.map(v => ({
+        title: v.title, sub: v.channel, thumb: v.thumb, action: '＋ เพิ่ม',
+        onClick: () => this.addSong({ videoId: v.videoId, name: v.title, channel: v.channel, category }),
+        extra: [
+          { label: Library.isFavorite(v.videoId) ? '♥' : '♡', title: 'ถูกใจ', onClick: b => {
+            b.textContent = Library.toggleFavorite({ videoId: v.videoId, name: v.title, channel: v.channel, category }) ? '♥' : '♡';
+            this.refresh();
+          } },
+          { label: '+ลิสต์', onClick: () => this.pickPlaylist({ videoId: v.videoId, name: v.title, channel: v.channel, category }) }
+        ]
+      })));
+    } catch (err) {
+      if (seq === this.searchSeq) fallback('ค้นหาไม่สำเร็จ: ' + err.message);
+    }
+  },
+
+  // ค้นเนื้อร้อง (LRCLIB) จากชื่อเพลง และแก้คำค้นได้
+  openLyricSearch(item) {
+    this.lrcTargetId = item.id;
+    const name = item.name
+      .replace(/[\(\[【].*?[\)\]】]|karaoke|คาราโอเกะ|official|\bMV\b|[|_&-]+/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    this.searchLyrics(name || item.name);
+  },
+  async searchLyrics(query) {
+    const { ui } = this;
+    const seq = ++this.searchSeq;
+    const target = this.queue.get(this.lrcTargetId);
+    if (!target) return;
+    ui.showTab('search');
+
+    const form = ui.make('form');
+    const input = Object.assign(ui.make('input', 'field'), { type: 'search', value: query, required: true });
+    form.append(input, ui.make('button', '', 'ค้นเนื้อ'));
+    form.onsubmit = e => { e.preventDefault(); this.searchLyrics(input.value.trim()); };
+    const list = ui.make('div');
+    list.append(ui.make('p', 'hint', 'กำลังค้นหา…'));
+    ui.el.results.replaceChildren(ui.make('p', 'hint', 'เนื้อร้องสำหรับ: ' + target.name), form, list);
+
+    try {
+      const found = await OnlineService.searchLyrics(query);
+      if (seq !== this.searchSeq) return;
+      ui.renderResults(list, found.slice(0, 15).map(t => ({
+        title: t.trackName, sub: `${t.artistName} · ${Utils.formatTime(t.duration)}`, action: 'ใช้',
+        onClick: () => this.applyLyrics(t)
+      })));
+    } catch (err) {
+      if (seq === this.searchSeq) list.replaceChildren(ui.make('p', 'hint', 'ค้นหาไม่สำเร็จ: ' + err.message));
+    }
+  },
+  applyLyrics(track) {
+    const item = this.queue.get(this.lrcTargetId);
+    if (!item) return;
+    item.lrc = { name: track.trackName + '.lrc', data: LrcParser.parse(track.syncedLyrics) };
+    item.userOffset = 0;
+    this.ui.showTab('queue');
+    if (item.id === this.queue.currentId) this.showSong();
+    else this.refresh();
+    this.ui.toast('ใส่เนื้อร้องแล้ว');
+  },
+
+  /* ---------- ถูกใจ / เพลย์ลิสต์ ---------- */
+  bindLibrary() {
+    const { el } = this.ui;
+    el.tabFav.onclick = () => this.showFavorites();
+    el.tabLists.onclick = () => this.showPlaylists();
+    for (const [group, names] of [['', ['ทุกแนวเพลง']], ...Object.entries(GENRES)]) {
+      const options = names.map(n => new Option(n, group ? n : ''));
+      if (!group) { el.genre.append(...options); continue; }
+      const box = Object.assign(document.createElement('optgroup'), { label: group });
+      box.append(...options);
+      el.genre.append(box);
+    }
+    // เลือกแนวแล้วค้นให้ทันที
+    el.genre.onchange = () => {
+      const text = el.query.value.trim();
+      if (el.genre.value || text) this.search(text);
+    };
+  },
+
+  songRow(song, extra) {
+    return {
+      title: song.name,
+      sub: (song.category === 'listen' ? '🎧 ฟังเพลง' : '🎤 คาราโอเกะ') + (song.channel ? ' · ' + song.channel : ''),
+      action: '＋ เข้าคิว',
+      onClick: () => this.addSong(Library.copy(song)),
+      extra
+    };
+  },
+
+  showFavorites() {
+    const { ui } = this;
+    ui.showTab('fav');
+    const list = ui.make('div');
+    ui.el.library.replaceChildren(ui.make('h3', '', `เพลงที่ถูกใจ (${Library.favorites.length})`), list);
+    if (!Library.favorites.length) return list.append(ui.make('p', 'hint', 'กด ♡ ที่เพลงในคิวหรือผลค้นหา'));
+    ui.renderResults(list, Library.favorites.map(song => this.songRow(song, [
+      { label: '+ลิสต์', onClick: () => this.pickPlaylist(song) },
+      { label: '♥ เลิกถูกใจ', onClick: () => { Library.toggleFavorite(song); this.showFavorites(); this.refresh(); } }
+    ])));
+  },
+
+  // ฟอร์มตั้งชื่อเพลย์ลิสต์ใหม่
+  playlistForm(onCreate) {
+    const form = this.ui.make('form');
+    const input = Object.assign(this.ui.make('input', 'field'), { placeholder: 'ชื่อเพลย์ลิสต์ใหม่', required: true, maxLength: 60 });
+    form.append(input, this.ui.make('button', '', 'สร้าง'));
+    form.onsubmit = e => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (name) onCreate(Library.create(name));
+    };
+    return form;
+  },
+
+  showPlaylists() {
+    const { ui } = this;
+    ui.showTab('lists');
+    const list = ui.make('div');
+    ui.el.library.replaceChildren(ui.make('h3', '', 'เพลย์ลิสต์ของฉัน'), this.playlistForm(p => this.openPlaylist(p)), list);
+    if (!Library.playlists.length) return list.append(ui.make('p', 'hint', 'ยังไม่มีเพลย์ลิสต์ ตั้งชื่อแล้วกด "สร้าง"'));
+    ui.renderResults(list, Library.playlists.map(p => ({
+      title: p.name, sub: p.songs.length + ' เพลง', action: 'เปิด',
+      onClick: () => this.openPlaylist(p),
+      extra: [{ label: 'ลบ', onClick: () => {
+        if (!confirm(`ลบเพลย์ลิสต์ "${p.name}"?`)) return;
+        Library.playlists.splice(Library.playlists.indexOf(p), 1);
+        Library.save();
+        this.showPlaylists();
+      } }]
+    })));
+  },
+
+  openPlaylist(playlist) {
+    const { ui } = this;
+    ui.showTab('lists');
+    const button = (label, onClick) => Object.assign(ui.make('button', '', label), { onclick: onClick });
+    const list = ui.make('div');
+    ui.el.library.replaceChildren(
+      button('← เพลย์ลิสต์ทั้งหมด', () => this.showPlaylists()),
+      ui.make('h3', '', `${playlist.name} (${playlist.songs.length})`),
+      button('▶ เพิ่มทั้งหมดเข้าคิว', () => {
+        if (!playlist.songs.length) return ui.toast('เพลย์ลิสต์นี้ยังว่าง');
+        playlist.songs.forEach(song => this.addSong(Library.copy(song)));
+        this.setCategory(playlist.songs[0].category);
+        ui.toast(`เพิ่ม ${playlist.songs.length} เพลงเข้าคิวแล้ว`);
+      }), ' ',
+      button('บันทึกคิวตอนนี้ลงลิสต์', () => {
+        this.queue.list(this.category).forEach(song => Library.addTo(playlist, song));
+        this.openPlaylist(playlist);
+      }),
+      list);
+    if (!playlist.songs.length) return list.append(ui.make('p', 'hint', 'กด "+ลิสต์" ที่เพลงเพื่อเพิ่มเข้ามา'));
+    ui.renderResults(list, playlist.songs.map(song => this.songRow(song, [{ label: 'เอาออก', onClick: () => {
+      playlist.songs.splice(playlist.songs.indexOf(song), 1);
+      Library.save();
+      this.openPlaylist(playlist);
+    } }])));
+  },
+
+  // เลือกว่าจะใส่เพลงลงเพลย์ลิสต์ไหน
+  pickPlaylist(song) {
+    const { ui } = this;
+    ui.showTab('lists');
+    const add = p => {
+      ui.toast(Library.addTo(p, song) ? 'เพิ่มลง ' + p.name + ' แล้ว' : 'เพลงนี้อยู่ใน ' + p.name + ' แล้ว');
+      ui.showTab('queue');
+    };
+    const list = ui.make('div');
+    ui.el.library.replaceChildren(ui.make('h3', '', 'เพิ่มลงเพลย์ลิสต์'), ui.make('p', 'hint', song.name), this.playlistForm(add), list);
+    if (Library.playlists.length) ui.renderResults(list, Library.playlists.map(p => ({
+      title: p.name, sub: p.songs.length + ' เพลง', action: 'เลือก', onClick: () => add(p)
+    })));
+  },
+
+  bindSearch() {
+    const { el } = this.ui;
+    el.tabQueue.onclick = () => this.ui.showTab('queue');
+    el.tabSearch.onclick = () => this.ui.showTab('search');
+    try { el.apiKey.value = localStorage.getItem('karaoke.apiKey') || ''; } catch {}
+    el.apiKey.oninput = () => Utils.save('apiKey', el.apiKey.value.trim());
+    el.searchForm.onsubmit = e => {
+      e.preventDefault();
+      const text = el.query.value.trim();
+      if (text || el.genre.value) this.search(text);
+      else el.query.focus();
+    };
+  },
+
+  bindKeyboard() {
+    document.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.code === 'Space') {
+        if (e.target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        this.togglePlay();
+      }
+      else if (e.code === 'ArrowLeft') this.player.seek(this.player.time - 5);
+      else if (e.code === 'ArrowRight') this.player.seek(this.player.time + 5);
+      else if (e.code === 'BracketLeft') this.nudgeOffset(-0.1);
+      else if (e.code === 'BracketRight') this.nudgeOffset(0.1);
+      else if (e.code === 'KeyF') this.toggleFullscreen();
+    });
+  }
+};
+
+// ไฟล์เดียวทำได้ 2 หน้าที่: มี #tv=... คือจอทีวี ไม่งั้นคือ Control Panel
+const tvSession = location.hash.match(/^#tv=(\w+)$/);
+const remoteToken = location.hash.match(/^#remote=(\w+)$/);
+const peerTarget = location.hash.match(/^#p=(kr[0-9a-f]{16})$/);
+if (tvSession) TvDisplay.init(tvSession[1]);
+else if (remoteToken) RemoteControl.init(remoteToken[1]);
+else if (peerTarget) RemoteControl.init(null, peerTarget[1]);
+else App.init();
+</script>
+</body>
+</html>
