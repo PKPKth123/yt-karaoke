@@ -1,0 +1,424 @@
+name: Build TV APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/build-apk.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Create project files
+        run: |
+          mkdir -p project && cd project
+          cat > settings.gradle <<'__END__'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'KaraokeTV'
+          include ':app'
+          __END__
+          mkdir -p app
+          cat > app/build.gradle <<'__END__'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'com.pkpkth.karaoketv'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.pkpkth.karaoketv'
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          __END__
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'__END__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <application
+                  android:label="คาราโอเกะ"
+                  android:icon="@drawable/icon"
+                  android:banner="@drawable/banner"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          __END__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/icon.xml <<'__END__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#161826" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FFD166" android:pathData="M42,30a12,12 0 0 1 24,0v24a12,12 0 0 1 -24,0z" />
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M33,52a21,21 0 0 0 42,0M54,74v16M40,90h28" />
+          </vector>
+          __END__
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/banner.xml <<'__END__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+              <path android:fillColor="#161826" android:pathData="M0,0h320v180h-320z" />
+              <path android:fillColor="#FFD166" android:pathData="M140,40a20,20 0 0 1 40,0v40a20,20 0 0 1 -40,0z" />
+              <path android:strokeColor="#FFFFFF" android:strokeWidth="8" android:strokeLineCap="round" android:pathData="M126,76a34,34 0 0 0 68,0M160,112v30M136,144h48" />
+              <path android:strokeColor="#7C8CFF" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M90,55v70M60,70v40M30,82v16M230,55v70M260,70v40M290,82v16" />
+          </vector>
+          __END__
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/tv.js <<'__END__'
+          (() => {
+            // เลือกปุ่มด้วยลูกศรของรีโมททีวี
+            if (window.__tvBack) return;
+            const style = document.createElement('style');
+            style.textContent = ':focus { outline: 3px solid #fff !important; outline-offset: 1px; } #tvBtn { display: none !important; }';
+            document.head.append(style);
+
+            const SELECTOR = 'button, input, select, textarea, summary, a[href]';
+            const ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+            let last = null;
+
+            const openModal = () => document.querySelector('.modal:not([hidden])');
+            const scroller = el => {
+              for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
+                if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+              return null;
+            };
+            const usable = (el, from) => {
+              const r = el.getBoundingClientRect();
+              if (el.disabled || !r.width || !r.height || getComputedStyle(el).visibility === 'hidden') return false;
+              const box = scroller(el);
+              if (!box || (from && box.contains(from))) return true;
+              const b = box.getBoundingClientRect();        // ปุ่มที่เลื่อนพ้นจออยู่ ห้ามกระโดดเข้าจากข้างนอก
+              return r.bottom > b.top + 4 && r.top < b.bottom - 4;
+            };
+            const focus = el => {
+              el.focus({ preventScroll: true });
+              el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              last = el.getBoundingClientRect();
+            };
+
+            function move(dx, dy) {
+              const modal = openModal();
+              const scope = modal || document;
+              const active = document.activeElement;
+              const current = active && active !== document.body && scope.contains(active) && active.getBoundingClientRect().width ? active : null;
+              const list = [...scope.querySelectorAll(SELECTOR)].filter(el => el !== current && usable(el, current));
+              if (!current) {
+                // หน้าจอเพิ่งวาดใหม่: กลับไปปุ่มที่ใกล้ตำแหน่งเดิม
+                const near = r => last ? Math.hypot(r.left - last.left, r.top - last.top) : 0;
+                const best = last ? list.sort((a, b) => near(a.getBoundingClientRect()) - near(b.getBoundingClientRect()))[0]
+                  : (list.find(el => el.id === 'query') || list[0]);
+                if (best) focus(best);
+                return;
+              }
+              const from = current.getBoundingClientRect();
+              let best = null, bestScore = Infinity;
+              for (const el of list) {
+                const to = el.getBoundingClientRect();
+                const ahead = dx * ((to.left + to.right) - (from.left + from.right)) + dy * ((to.top + to.bottom) - (from.top + from.bottom));
+                const gap = dx > 0 ? to.left - from.right : dx < 0 ? from.left - to.right : dy > 0 ? to.top - from.bottom : from.top - to.bottom;
+                if (ahead <= 2 || gap < -8) continue;
+                if (dx && Math.max(to.top - from.bottom, from.top - to.bottom) > 120) continue;   // ซ้าย/ขวาไม่กระโดดข้ามไกล
+                const side = dx ? Math.max(0, to.top - from.bottom, from.top - to.bottom) : Math.max(0, to.left - from.right, from.left - to.right);
+                const offset = dx ? Math.abs(to.top - from.top) : Math.abs(to.left - from.left);
+                const score = Math.max(0, gap) + side * 3 + offset * 0.1;
+                if (score < bestScore) { best = el; bestScore = score; }
+              }
+              if (best) focus(best);
+            }
+
+            window.addEventListener('keydown', e => {
+              const dir = ARROWS[e.key];
+              if (!dir || document.fullscreenElement) return;
+              const el = document.activeElement;
+              const sideways = dir[0] !== 0;
+              if (sideways && el?.type === 'range') return;                 // ซ้าย/ขวา = เลื่อนแถบ
+              if (sideways && el?.matches?.('input, textarea') && el.value) {  // ซ้าย/ขวา = เลื่อนเคอร์เซอร์ในช่องพิมพ์
+                const at = el.selectionStart;
+                if (dir[0] < 0 ? at > 0 : at < el.value.length) return;
+              }
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              move(...dir);
+            }, true);
+
+            window.__tvBack = () => {
+              const modal = openModal();
+              if (!modal) return false;
+              modal.querySelector('#qrClose, button')?.click();
+              return true;
+            };
+            setTimeout(() => move(0, 1), 800);
+          })();
+          __END__
+          mkdir -p app/src/main/java/com/pkpkth/karaoketv
+          cat > app/src/main/java/com/pkpkth/karaoketv/MainActivity.java <<'__END__'
+          package com.pkpkth.karaoketv;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.SystemClock;
+          import android.view.KeyEvent;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.CookieManager;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
+          import android.widget.Toast;
+          import java.io.InputStream;
+          import java.util.Scanner;
+
+          public class MainActivity extends Activity {
+              // ที่อยู่เว็บคาราโอเกะ (แก้ตรงนี้ถ้าย้ายเว็บ)
+              private static final String HOME = "https://pkpkth123.github.io/yt-karaoke/";
+
+              private FrameLayout root;
+              private WebView web;
+              private View fullView;
+              private WebChromeClient.CustomViewCallback fullCallback;
+              private View cursor;
+              private boolean cursorMode, longHandled;
+              private float cursorX = 300, cursorY = 300;
+              private long lastBack;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  root = new FrameLayout(this);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  root.addView(web);
+
+                  cursor = new View(this);
+                  GradientDrawable dot = new GradientDrawable();
+                  dot.setShape(GradientDrawable.OVAL);
+                  dot.setColor(Color.argb(200, 255, 80, 80));
+                  dot.setStroke(4, Color.WHITE);
+                  cursor.setBackground(dot);
+                  cursor.setVisibility(View.GONE);
+                  root.addView(cursor, new FrameLayout.LayoutParams(36, 36));
+                  setContentView(root);
+
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          if (!request.isForMainFrame()) return false;
+                          Uri uri = request.getUrl();
+                          return !Uri.parse(HOME).getHost().equals(uri.getHost()); // ไม่ออกไปเว็บอื่น
+                      }
+
+                      @Override
+                      public void onPageFinished(WebView view, String url) {
+                          view.evaluateJavascript(asset("tv.js"), null);
+                      }
+
+                      @Override
+                      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                          if (!request.isForMainFrame()) return;
+                          String page = "<body style='background:#111;color:#fff;font:24px sans-serif;text-align:center;padding-top:20vh'>"
+                                  + "<p>เชื่อมต่ออินเทอร์เน็ตไม่ได้</p><a style='color:#FFD166' href='" + HOME + "'>กด OK เพื่อลองใหม่</a></body>";
+                          view.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
+                      }
+                  });
+
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          fullView = view;
+                          fullCallback = callback;
+                          root.addView(view);
+                          cursor.bringToFront();
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          if (fullView != null) root.removeView(fullView);
+                          fullView = null;
+                      }
+                  });
+
+                  web.requestFocus();
+                  web.loadUrl(HOME);
+              }
+
+              private String asset(String name) {
+                  try (InputStream in = getAssets().open(name); Scanner scanner = new Scanner(in, "UTF-8")) {
+                      return scanner.useDelimiter("\\A").next();
+                  } catch (Exception e) {
+                      return "";
+                  }
+              }
+
+              private void js(String code) {
+                  web.evaluateJavascript(code, null);
+              }
+
+              private void click(String id) {
+                  js("document.getElementById('" + id + "')?.click()");
+              }
+
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent event) {
+                  int code = event.getKeyCode();
+                  boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+
+                  if (code == KeyEvent.KEYCODE_BACK) {
+                      if (!down) back();
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == KeyEvent.KEYCODE_MEDIA_PLAY
+                          || code == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                      if (down && event.getRepeatCount() == 0) click("playBtn");
+                      return true;
+                  }
+                  if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                      if (down && event.getRepeatCount() == 0) click(code == KeyEvent.KEYCODE_MEDIA_NEXT ? "nextBtn" : "prevBtn");
+                      return true;
+                  }
+                  // ปุ่ม OK : กดสั้น = เลือก, กดค้าง = สลับโหมดเมาส์ (ใช้กดข้ามโฆษณาในวิดีโอ)
+                  if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                      if (down) {
+                          if (event.getRepeatCount() == 0) longHandled = false;
+                          else if (!longHandled && event.getEventTime() - event.getDownTime() > 600) {
+                              longHandled = true;
+                              toggleCursor();
+                          }
+                      } else if (!longHandled) {
+                          if (cursorMode) tap();
+                          else {
+                              super.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+                              super.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+                          }
+                      }
+                      return true;
+                  }
+                  if (cursorMode && code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+                      if (down) {
+                          float step = event.getRepeatCount() > 3 ? 60 : 24;
+                          if (code == KeyEvent.KEYCODE_DPAD_UP) cursorY -= step;
+                          if (code == KeyEvent.KEYCODE_DPAD_DOWN) cursorY += step;
+                          if (code == KeyEvent.KEYCODE_DPAD_LEFT) cursorX -= step;
+                          if (code == KeyEvent.KEYCODE_DPAD_RIGHT) cursorX += step;
+                          placeCursor();
+                      }
+                      return true;
+                  }
+                  return super.dispatchKeyEvent(event);
+              }
+
+              private void toggleCursor() {
+                  cursorMode = !cursorMode;
+                  cursor.setVisibility(cursorMode ? View.VISIBLE : View.GONE);
+                  placeCursor();
+                  Toast.makeText(this, cursorMode ? "โหมดเมาส์ (กด OK ค้างเพื่อออก)" : "ออกจากโหมดเมาส์", Toast.LENGTH_SHORT).show();
+              }
+
+              private void placeCursor() {
+                  cursorX = Math.max(0, Math.min(cursorX, root.getWidth() - 1));
+                  cursorY = Math.max(0, Math.min(cursorY, root.getHeight() - 1));
+                  cursor.setX(cursorX - 18);
+                  cursor.setY(cursorY - 18);
+                  cursor.bringToFront();
+              }
+
+              private void tap() {
+                  View target = fullView != null ? fullView : web;
+                  long now = SystemClock.uptimeMillis();
+                  MotionEvent press = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, cursorX, cursorY, 0);
+                  MotionEvent release = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, cursorX, cursorY, 0);
+                  target.dispatchTouchEvent(press);
+                  target.dispatchTouchEvent(release);
+                  press.recycle();
+                  release.recycle();
+              }
+
+              private void back() {
+                  if (cursorMode) {
+                      toggleCursor();
+                  } else if (fullView != null) {
+                      fullCallback.onCustomViewHidden();
+                      root.removeView(fullView);
+                      fullView = null;
+                  } else {
+                      web.evaluateJavascript("!!(window.__tvBack && window.__tvBack())", handled -> {
+                          if ("true".equals(handled)) return;
+                          if (System.currentTimeMillis() - lastBack < 2500) finish();
+                          else {
+                              lastBack = System.currentTimeMillis();
+                              Toast.makeText(this, "กดย้อนกลับอีกครั้งเพื่อออก", Toast.LENGTH_SHORT).show();
+                          }
+                      });
+                  }
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
+
+              @Override
+              protected void onPause() {
+                  js("typeof App !== 'undefined' && App.player && App.player.pause()"); // กดปุ่ม Home แล้วเพลงหยุด
+                  web.onPause();
+                  super.onPause();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  root.removeAllViews();
+                  web.destroy();
+                  super.onDestroy();
+              }
+          }
+          __END__
+      - name: Build APK
+        run: |
+          cd project
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../karaoke-tv.apk
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "tv-$GITHUB_RUN_NUMBER" karaoke-tv.apk --repo "$GITHUB_REPOSITORY" --title "Karaoke TV $GITHUB_RUN_NUMBER" --notes "APK for Android TV" --latest
