@@ -506,7 +506,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '21';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '22';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1172,10 +1172,32 @@ const OnlineService = {
     });
   },
 
+  // เพลงแนะนำเอาเฉพาะเพลงเดี่ยว ไม่เอาคลิปรวมเพลงยาวๆ
+  NO_MIX: ' -รวมเพลง -ต่อเนื่อง',
+  isSingle(v) {
+    if (/รวมเพลง|รวมฮิต|ต่อเนื่อง|ชั่วโมง|ชม\.|เพลย์ลิสต์|playlist|non[ -]?stop|long ?play|\bmix\b/i.test(v.title)) return false;
+    return !v.seconds || (v.seconds >= 60 && v.seconds <= 600);      // 1–10 นาที
+  },
+  seconds(iso) {
+    const m = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(iso || '');
+    return m ? (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0) : 0;
+  },
+  // เติมความยาวและยอดวิวให้ผลค้นหา (ครั้งเดียวได้ 50 คลิป ใช้โควตาน้อย)
+  async withDetails(items, key) {
+    if (!items.length) return items;
+    const params = new URLSearchParams({ part: 'statistics,contentDetails', id: items.map(v => v.videoId).join(','), key });
+    const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
+    if (!res.ok) return items;
+    const info = new Map((await res.json()).items.map(i => [i.id, i]));
+    return items.map(v => ({ ...v,
+      views: Number(info.get(v.videoId)?.statistics?.viewCount) || 0,
+      seconds: this.seconds(info.get(v.videoId)?.contentDetails?.duration) }));
+  },
+
   // เพลงแนะนำ: words ว่าง = มาแรง, "views:คำค้น" = เรียงตามยอดวิว, อื่นๆ = ค้นตามคำ
   // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
   async recommend(words, key) {
-    const slot = 'rec2.' + (words || 'chart');
+    const slot = 'rec3.' + (words || 'chart');
     try {
       const saved = JSON.parse(localStorage.getItem('karaoke.' + slot));
       if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return this.unique(saved.items);
@@ -1184,8 +1206,8 @@ const OnlineService = {
     let items;
     if (!words) items = await this.trending(key);
     else if (words.startsWith('views:')) items = await this.mostViewed(words.slice(6), key);
-    else items = await this.searchYouTube(words, key, max);
-    items = this.unique(items);
+    else items = await this.withDetails(await this.searchYouTube(words + this.NO_MIX, key, max), key);
+    items = this.unique(items.filter(v => this.isSingle(v)));
     if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items }));
     return items;
   },
@@ -1193,35 +1215,33 @@ const OnlineService = {
   // ชาร์ตเพลงมาแรงในไทย ถ้าได้น้อยจะเติมเพลงใหม่จากการค้นหา
   async trending(key) {
     const items = await this.popularMusic(key);
-    if (items.length < 40) {
+    let singles = items.filter(v => this.isSingle(v));
+    if (singles.length < 40) {
       try {
-        items.push(...await this.searchYouTube('เพลงใหม่มาแรง', key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' }));
-      } catch (err) { if (!items.length) throw err; }
+        const found = await this.searchYouTube('เพลงใหม่มาแรง' + this.NO_MIX, key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' });
+        singles = singles.concat((await this.withDetails(found, key)).filter(v => this.isSingle(v)));
+      } catch (err) { if (!singles.length) throw err; }
     }
-    return [...new Map(items.map(v => [v.videoId, v])).values()].slice(0, 80);
+    return [...new Map(singles.map(v => [v.videoId, v])).values()].slice(0, 80);
   },
 
   async mostViewed(query, key) {
     const extra = { maxResults: '50', order: 'viewCount', regionCode: 'TH', relevanceLanguage: 'th' };
     if (!query.includes('คาราโอเกะ')) extra.videoCategoryId = '10';
-    const items = await this.searchYouTube(query, key, extra);
-    if (!items.length) return items;
-    const params = new URLSearchParams({ part: 'statistics', id: items.map(v => v.videoId).join(','), key });
-    const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
-    if (!res.ok) return items;      // ไม่ได้ตัวเลขก็ยังแสดงรายการตามลำดับยอดวิวจาก YouTube
-    const views = new Map((await res.json()).items.map(i => [i.id, Number(i.statistics?.viewCount) || 0]));
-    return items.map(v => ({ ...v, views: views.get(v.videoId) || 0 })).sort((x, y) => y.views - x.views);
+    const items = await this.withDetails(await this.searchYouTube(query + this.NO_MIX, key, extra), key);
+    return items.sort((x, y) => (y.views || 0) - (x.views || 0));
   },
 
   async popularMusic(key) {
-    const params = new URLSearchParams({ part: 'snippet,status,statistics', chart: 'mostPopular', regionCode: 'TH', videoCategoryId: '10', maxResults: '50', key });
+    const params = new URLSearchParams({ part: 'snippet,status,statistics,contentDetails', chart: 'mostPopular', regionCode: 'TH', videoCategoryId: '10', maxResults: '50', key });
     const items = [];
     for (let page = 0; page < 2; page++) {
       const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
       const data = await res.json();
       if (!res.ok) { if (items.length) break; throw new Error(data.error?.message || res.status); }
       items.push(...data.items.filter(i => i.status?.embeddable !== false)
-        .map(i => ({ videoId: i.id, title: i.snippet.title, channel: i.snippet.channelTitle, views: Number(i.statistics?.viewCount) || 0 })));
+        .map(i => ({ videoId: i.id, title: i.snippet.title, channel: i.snippet.channelTitle, views: Number(i.statistics?.viewCount) || 0,
+          seconds: this.seconds(i.contentDetails?.duration) })));
       if (!data.nextPageToken) break;
       params.set('pageToken', data.nextPageToken);
     }
