@@ -506,7 +506,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '22';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '23';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1194,10 +1194,24 @@ const OnlineService = {
       seconds: this.seconds(info.get(v.videoId)?.contentDetails?.duration) }));
   },
 
+  // ค้นให้ได้เพลงเดี่ยว: เพลงฟังค้นแบบ "official mv" ถ้ายังได้น้อยค้นเพิ่มอีกรอบเฉพาะคลิปยาว 4–20 นาที
+  async singles(words, key, extra) {
+    const karaoke = words.includes('คาราโอเกะ');
+    const options = karaoke ? extra : { ...extra, videoCategoryId: '10', regionCode: 'TH' };
+    const find = async (query, more) => (await this.withDetails(await this.searchYouTube(query + this.NO_MIX, key, { ...options, ...more }), key))
+      .filter(v => this.isSingle(v));
+    let items = await find(karaoke ? words : words + ' official mv');
+    if (items.length < 25) {
+      try { items = this.unique(items.concat(await find(words, { videoDuration: 'medium' }))); }
+      catch (err) { if (!items.length) throw err; }
+    }
+    return items;
+  },
+
   // เพลงแนะนำ: words ว่าง = มาแรง, "views:คำค้น" = เรียงตามยอดวิว, อื่นๆ = ค้นตามคำ
   // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
   async recommend(words, key) {
-    const slot = 'rec3.' + (words || 'chart');
+    const slot = 'rec4.' + (words || 'chart');
     try {
       const saved = JSON.parse(localStorage.getItem('karaoke.' + slot));
       if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return this.unique(saved.items);
@@ -1206,7 +1220,7 @@ const OnlineService = {
     let items;
     if (!words) items = await this.trending(key);
     else if (words.startsWith('views:')) items = await this.mostViewed(words.slice(6), key);
-    else items = await this.withDetails(await this.searchYouTube(words + this.NO_MIX, key, max), key);
+    else items = await this.singles(words, key, max);
     items = this.unique(items.filter(v => this.isSingle(v)));
     if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items }));
     return items;
@@ -1218,8 +1232,7 @@ const OnlineService = {
     let singles = items.filter(v => this.isSingle(v));
     if (singles.length < 40) {
       try {
-        const found = await this.searchYouTube('เพลงใหม่มาแรง' + this.NO_MIX, key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' });
-        singles = singles.concat((await this.withDetails(found, key)).filter(v => this.isSingle(v)));
+        singles = singles.concat(await this.singles('เพลงใหม่ล่าสุด', key, { maxResults: '50' }));
       } catch (err) { if (!singles.length) throw err; }
     }
     return [...new Map(singles.map(v => [v.videoId, v])).values()].slice(0, 80);
@@ -1228,7 +1241,7 @@ const OnlineService = {
   async mostViewed(query, key) {
     const extra = { maxResults: '50', order: 'viewCount', regionCode: 'TH', relevanceLanguage: 'th' };
     if (!query.includes('คาราโอเกะ')) extra.videoCategoryId = '10';
-    const items = await this.withDetails(await this.searchYouTube(query + this.NO_MIX, key, extra), key);
+    const items = await this.singles(query, key, extra);
     return items.sort((x, y) => (y.views || 0) - (x.views || 0));
   },
 
