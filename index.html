@@ -510,7 +510,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '28';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '29';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1150,7 +1150,11 @@ const OnlineService = {
     return /^[\w-]{11}$/.test(id || '') ? id : null;
   },
 
+  memo: new Map(),
+
   async searchYouTube(query, key, extra = {}) {
+    const memoKey = JSON.stringify([query, extra]), hit = this.memo.get(memoKey);
+    if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.items;
     const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key, ...extra });
     const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + params);
     const data = await res.json();
@@ -1160,12 +1164,14 @@ const OnlineService = {
     }
     // API ส่งชื่อมาแบบ HTML entity จึงต้องถอดรหัสก่อน
     const decode = s => new DOMParser().parseFromString(s, 'text/html').documentElement.textContent;
-    return data.items.map(i => ({
+    const items = data.items.map(i => ({
       videoId: i.id.videoId,
       title: decode(i.snippet.title),
       channel: decode(i.snippet.channelTitle),
       thumb: i.snippet.thumbnails.default.url
     }));
+    this.memo.set(memoKey, { at: Date.now(), items });
+    return items;
   },
 
   // ตัดรายการซ้ำ: คลิปเดียวกัน หรือชื่อเดียวกันที่ต่างแค่คำว่า Official / MV / Audio
@@ -3032,7 +3038,7 @@ else App.init();
 
   const toPlay = () => {
     const play = document.getElementById('playBtn');
-    if (play.disabled) return false;
+    if (play.disabled || openModal()) return false;
     focus(play);
     return true;
   };
@@ -3067,7 +3073,7 @@ else App.init();
     const current = active && active !== document.body && scope.contains(active) && active.getBoundingClientRect().width ? active : null;
     const seek = document.getElementById('seekBar');
     if (dy < 0 && !modal && current.closest('footer') && current !== seek && !seek.disabled) return focus(seek);
-    const item = !modal && current?.closest(ITEM);
+    const item = (!modal || modal.id === 'thaiKb') && current?.closest(ITEM);
     if (item && inList(current, item, dx, dy)) return;
     const list = [...scope.querySelectorAll(SELECTOR)]
       .filter(el => el !== current && usable(el, current) && !(item && el.closest(ITEM))
@@ -3138,26 +3144,44 @@ else App.init();
     (modal.querySelector('#qrClose, .kb-close') || modal.querySelector('button'))?.click();
     return true;
   };
-  /* ---------- แป้นพิมพ์ภาษาไทยในแอป (แทนคีย์บอร์ดของทีวี) ---------- */
+  /* ---------- แป้นพิมพ์ในแอป (แทนคีย์บอร์ดของทีวี) ผังเกษมณีเหมือนแป้นพิมพ์จริง ---------- */
   const TEXT = 'input:not([type]), input[type=text], input[type=search]';
-  const THAI = [[...'กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ'],
-    [...'ะัาำิีึืุูเแโใไ็่้๊๋์ๆฯฤ'], [...'1234567890']];
-  const ENGLISH = [[...'abcdefghijklmnopqrstuvwxyz'], [...'1234567890'], [...'-\'&.,!?()']];
+  const rows = text => text.map(row => row.split(' '));
+  const LAYOUTS = {
+    th: rows(['ๅ - ภ ถ ุ ึ ค ต จ ข ช', 'ๆ ไ ำ พ ะ ั ี ร น ย บ ล', 'ฟ ห ก ด เ ้ ่ า ส ว ง', 'ผ ป แ อ ิ ื ท ม ใ ฝ']),
+    thShift: rows(['1 2 3 4 ู 5 6 7 8 9 0', '๐ " ฎ ฑ ธ ํ ๊ ณ ฯ ญ ฐ ,', 'ฤ ฆ ฏ โ ฌ ็ ๋ ษ ศ ซ .', '( ) ฉ ฮ ฺ ์ ? ฒ ฬ ฦ']),
+    en: rows(['1 2 3 4 5 6 7 8 9 0 -', 'q w e r t y u i o p', 'a s d f g h j k l', "z x c v b n m ' & ."]),
+  };
   const kb = document.createElement('div');
   kb.id = 'thaiKb';
   kb.hidden = true;
-  let field = null, english = false;
+  const keysBox = document.createElement('div');
+  keysBox.className = 'board';
+  const live = document.createElement('div');
+  live.className = 'live';
+  const preview = document.createElement('div');
+  preview.className = 'preview';
+  kb.append(preview, keysBox, live);
+  let field = null, english = false, shift = false, timer = 0, liveSeq = 0;
 
   const keyboardStyle = document.createElement('style');
   keyboardStyle.textContent = `
-    .app.kb-open { grid-template-columns: minmax(0, 45%) minmax(0, 55%) !important; }
+    .app.kb-open { grid-template-columns: minmax(0, 50%) minmax(0, 50%) !important; }
     aside.kb-open > :not(#thaiKb) { display: none !important; }
-    #thaiKb { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow-y: auto; flex: 1; min-height: 0; }
-    #thaiKb .preview { border: 1px solid var(--accent); border-radius: 8px; padding: 4px 10px; min-height: 34px; white-space: nowrap; overflow: hidden; flex: none; }
-    #thaiKb .keys { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; }
-    #thaiKb button { min-height: 32px; padding: 0; font-size: 1.05rem; }
-    #thaiKb .tools { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr 1.6fr 1fr; gap: 3px; }
-    #thaiKb .tools button { font-size: .85rem; }`;
+    #thaiKb { display: flex; flex-direction: column; gap: 4px; padding: 6px; flex: 1; min-height: 0; }
+    #thaiKb .preview { border: 1px solid var(--accent); border-radius: 6px; padding: 1px 8px; font-size: .9rem; white-space: nowrap; overflow: hidden; flex: none; }
+    #thaiKb .board { display: flex; flex-direction: column; gap: 3px; flex: none; }
+    #thaiKb .keyrow { display: flex; justify-content: center; gap: 3px; }
+    #thaiKb .keyrow button { flex: 0 0 calc((100% - 33px) / 12); min-width: 0; min-height: 26px; height: 26px; padding: 0; font-size: .95rem; line-height: 1; border-radius: 5px; }
+    #thaiKb .keyrow button.wide { flex-basis: calc((100% - 33px) / 12 * 1.6); font-size: .75rem; }
+    #thaiKb .keyrow button.space { flex: 1 1 auto; font-size: .75rem; }
+    #thaiKb .keyrow button.on { background: var(--accent); color: #1a1400; }
+    #thaiKb .live { overflow-y: auto; flex: 1; min-height: 0; }
+    #thaiKb .live .cards { grid-template-columns: repeat(3, 1fr); gap: 8px 6px; }
+    #thaiKb .board .keyrow:nth-child(4) button.wide { flex-basis: calc((100% - 33px) / 12); }
+    #thaiKb .live .card .actions { gap: 2px; }
+    #thaiKb .live .card .actions button { padding: 0 3px; white-space: nowrap; font-size: .7rem; }
+    #thaiKb .live p { margin: 6px 0; }`;
   document.head.append(keyboardStyle);
 
   const key = (label, onClick, cls = '') => {
@@ -3168,39 +3192,103 @@ else App.init();
     b.onclick = onClick;
     return b;
   };
-  const preview = document.createElement('div');
-  preview.className = 'preview';
   const show = () => { preview.textContent = field.value + '▏'; preview.scrollLeft = preview.scrollWidth; };
+  const note = text => live.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: text }));
   const type = value => {
     field.value = field.maxLength > 0 ? value.slice(0, field.maxLength) : value;
     field.dispatchEvent(new Event('input', { bubbles: true }));
     show();
+    suggest();
   };
 
+  /* ---------- เพลงขึ้นรอระหว่างพิมพ์ ---------- */
+  const clean = s => String(s).normalize('NFC').toLowerCase().replace(/[\s\u200B-\u200D]+/g, '');
+  // เพลงที่เครื่องมีอยู่แล้ว (เล่นล่าสุด ถูกใจ รายการแนะนำที่จำไว้) ขึ้นทันที ไม่เปลืองโควตา
+  function known(text) {
+    const saved = [...Library.history, ...Library.favorites].filter(s => s.category === App.category)
+      .map(s => ({ videoId: s.videoId, title: s.name, channel: s.channel }));
+    if (App.category === 'listen') {
+      for (let i = 0; i < localStorage.length; i++) {
+        const name = localStorage.key(i);
+        if (!name.startsWith('karaoke.rec') || name.includes('คาราโอเกะ')) continue;
+        try { saved.push(...JSON.parse(localStorage.getItem(name)).items); } catch {}
+      }
+    }
+    const want = clean(text);
+    const found = saved.filter(v => clean(v.title + (v.channel || '')).includes(want));
+    return [...new Map(found.map(v => [v.videoId, v])).values()].slice(0, 12);
+  }
+  function showSongs(songs, message) {
+    if (!songs.length) return note(message);
+    const grid = document.createElement('div');
+    grid.className = 'cards';
+    grid.append(...songs.map(v => App.recCard(v)));
+    live.replaceChildren(grid);
+    live.scrollTop = 0;
+  }
+  function suggest() {
+    clearTimeout(timer);
+    const seq = ++liveSeq;
+    if (field.id !== 'query') return live.replaceChildren();
+    const text = field.value.trim();
+    if (!text) return note('พิมพ์ชื่อเพลงหรือศิลปิน เพลงจะขึ้นให้ตรงนี้');
+    const local = known(text);
+    showSongs(local, text.length < 3 ? 'พิมพ์ต่ออีกนิด…' : 'หยุดพิมพ์สักครู่ เพลงจะขึ้นมา…');
+    const apiKey = App.apiKey();
+    if (text.length < 3 || /^https?:/i.test(text)) return;
+    if (!apiKey) return showSongs(local, 'ยังไม่ได้ใส่ API key จึงค้นจาก YouTube ไม่ได้');
+    // รอให้หยุดพิมพ์ก่อนค่อยค้น เพราะการค้นแต่ละครั้งใช้โควตา
+    timer = setTimeout(async () => {
+      const words = [text, document.getElementById('genre').value, App.category === 'karaoke' ? 'คาราโอเกะ' : ''].filter(Boolean).join(' ');
+      try {
+        const found = await OnlineService.searchYouTube(words, apiKey);
+        if (seq === liveSeq && !kb.hidden) showSongs(OnlineService.unique(found), 'ไม่พบเพลง ลองพิมพ์คำอื่น');
+      } catch (err) {
+        if (seq === liveSeq && !local.length) note('ค้นหาไม่สำเร็จ: ' + err.message);
+      }
+    }, 2500);
+  }
+
+  /* ---------- วาดแป้น ---------- */
   function draw() {
-    const grids = (english ? ENGLISH : THAI).map(chars => {
-      const grid = document.createElement('div');
-      grid.className = 'keys';
-      // สระและวรรณยุกต์ที่ลอยบน/ล่าง แสดงคู่กับวงกลมประให้อ่านออก
-      grid.append(...chars.map(c => key(/\p{Mn}/u.test(c) ? '◌' + c : c, () => type(field.value + c))));
-      return grid;
-    });
-    const tools = document.createElement('div');
-    tools.className = 'tools';
-    tools.append(
-      key(english ? 'ไทย' : 'ABC', () => { english = !english; draw(); focus(kb.querySelector('.tools button')); }),
-      key('เว้นวรรค', () => type(field.value + ' ')),
-      key('⌫ ลบ', () => type([...field.value].slice(0, -1).join(''))),
-      key('ล้าง', () => type('')),
+    const layout = english ? LAYOUTS.en : LAYOUTS[shift ? 'thShift' : 'th'];
+    const press = char => {
+      type(field.value + (english && shift ? char.toUpperCase() : char));
+      if (shift) redraw(() => { shift = false; });
+    };
+    const line = items => {
+      const row = document.createElement('div');
+      row.className = 'keyrow';
+      row.append(...items);
+      return row;
+    };
+    // สระและวรรณยุกต์ที่ลอยบน/ล่าง แสดงคู่กับวงกลมประให้อ่านออก
+    const lines = layout.map(chars => chars.map(c =>
+      key(/\p{Mn}/u.test(c) ? '◌' + c : english && shift ? c.toUpperCase() : c, () => press(c))));
+    lines[3].unshift(key('⇧', () => redraw(() => { shift = !shift; }), 'wide shift' + (shift ? ' on' : '')));
+    lines[3].push(key('⌫', () => type([...field.value].slice(0, -1).join('')), 'wide'));
+    lines.push([
+      key(english ? 'ไทย' : 'ABC', () => redraw(() => { english = !english; shift = false; }), 'wide'),
+      key('เว้นวรรค', () => type(field.value + ' '), 'space'),
+      key('ล้าง', () => type(''), 'wide'),
       key(field.id === 'query' ? '🔍 ค้นหา' : '✓ ตกลง', () => {
         if (!field.value.trim()) return;
         const form = field.form;
         closeKeyboard();
         form?.requestSubmit();
-      }),
-      key('✕ ปิด', () => closeKeyboard(), 'kb-close'));
-    kb.replaceChildren(preview, ...grids, tools);
-    show();
+      }, 'wide'),
+      key('✕', () => closeKeyboard(), 'wide kb-close'),
+    ]);
+    keysBox.replaceChildren(...lines.map(line));
+  }
+  // วาดใหม่แล้วให้โฟกัสอยู่ตำแหน่งเดิม
+  function redraw(change) {
+    const lines = () => [...keysBox.children].map(row => [...row.children]);
+    let r = -1, c = -1;
+    lines().forEach((row, i) => { if (row.includes(document.activeElement)) { r = i; c = row.indexOf(document.activeElement); } });
+    change();
+    draw();
+    if (r >= 0) focus(lines()[r][Math.min(c, lines()[r].length - 1)]);
   }
 
   function openKeyboard(input) {
@@ -3211,15 +3299,22 @@ else App.init();
     aside.classList.add('kb-open');
     document.querySelector('.app').classList.add('kb-open');
     kb.hidden = false;
+    shift = false;
     draw();
-    focus(kb.querySelector('.keys button'));
+    show();
+    suggest();
+    focus(keysBox.children[2].firstChild);
   }
   function closeKeyboard() {
+    clearTimeout(timer);
+    liveSeq++;
     kb.hidden = true;
     document.querySelector('aside').classList.remove('kb-open');
     document.querySelector('.app').classList.remove('kb-open');
     if (field.offsetParent) focus(field);
   }
+  // เลือกเพลย์ลิสต์ต้องใช้พื้นที่ด้านขวา จึงปิดแป้นพิมพ์ให้
+  kb.addEventListener('click', e => { if (e.target.title === 'เพิ่มลงเพลย์ลิสต์') setTimeout(closeKeyboard); });
 
   // readOnly กันคีย์บอร์ดของทีวีเด้งขึ้นมาซ้อน
   document.querySelectorAll(TEXT).forEach(input => { input.readOnly = true; });
