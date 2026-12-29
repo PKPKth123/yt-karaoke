@@ -232,7 +232,7 @@ body.tv .yt-box { top: 0; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; }
 .result { flex-wrap: wrap; }
 .result .actions { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-@media (max-width: 800px) { #genre { flex-basis: 110px; width: 110px; } .tabs { grid-template-columns: repeat(4, 1fr); } .tabs button { padding: 4px 2px; font-size: .8rem; } }
+@media (max-width: 800px) { #genre { flex-basis: 110px; width: 110px; } }
 
 /* ============ QR และหน้ารีโมทบนมือถือ ============ */
 .modal { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.75); padding: 16px; }
@@ -264,6 +264,24 @@ body.remote-ui .panel, body.remote-ui .scroll, body.remote-ui #queueList { flex:
 body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8px 6px; }
 .link-status { position: fixed; left: 0; right: 0; top: 0; z-index: 40; background: var(--danger); color: #1a0005; text-align: center; padding: 4px 8px; font-size: .85rem; font-weight: 700; }
 @media (min-width: 801px) { body.remote-ui .app { grid-template-rows: auto minmax(0, 1fr) auto; } }
+
+/* ============ เพลงแนะนำ ============ */
+.tabs { grid-template-columns: repeat(6, 1fr); }
+.tabs button { grid-column: span 2; padding-left: 4px; padding-right: 4px; }
+.tabs #tabRec, .tabs #tabQueue { grid-column: span 3; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px; flex: none; }
+.chips button { white-space: nowrap; border-radius: 99px; padding: 4px 14px; }
+.chips button.on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 700; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 8px; }
+.card { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.card .thumb { padding: 0; min-height: 0; border-radius: 10px; overflow: hidden; background: #000; }
+.card img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.card .title { font-size: .85rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.card small { color: var(--muted); font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .actions { display: flex; gap: 4px; margin-top: auto; }
+.card .actions button { padding: 2px 8px; font-size: .8rem; }
+.card .actions button:first-child { flex: 1; }
+@media (max-width: 800px) { .tabs { grid-template-columns: repeat(5, 1fr); } .tabs button, .tabs #tabRec, .tabs #tabQueue { grid-column: auto; font-size: .75rem; padding-left: 2px; padding-right: 2px; } }
 
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
@@ -343,6 +361,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
       <button data-mode="listen">🎧 ฟังเพลง</button>
     </nav>
     <nav class="tabs">
+      <button id="tabRec">✨ แนะนำ</button>
       <button id="tabQueue" class="on">คิวเพลง <span id="queueCount">(0)</span></button>
       <button id="tabSearch">ผลค้นหา</button>
       <button id="tabFav">♥ ถูกใจ</button>
@@ -367,6 +386,11 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
           <p class="hint">สร้างฟรีที่ <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a> โดยเปิด YouTube Data API v3 แล้วสร้าง API key (ค้นได้ประมาณ 100 ครั้ง/วัน)</p>
         </details>
       </div>
+    </section>
+
+    <section class="panel" id="recPanel" hidden>
+      <div class="chips" id="recChips"></div>
+      <div class="scroll" id="recList"></div>
     </section>
 
     <section class="panel" id="libraryPanel" hidden>
@@ -445,7 +469,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '11';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '12';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -810,7 +834,7 @@ class UIRenderer {
       'clearBtn', 'currentTime', 'duration', 'seekBar', 'playBtn', 'prevBtn', 'nextBtn', 'offsetMinus',
       'offsetPlus', 'offsetReset', 'offsetValue', 'volume', 'toast', 'fontUp', 'fontDown', 'toggleLyrics',
       'fullscreenBtn', 'ytBox', 'tabQueue', 'tabSearch', 'queuePanel', 'searchPanel', 'queueFilter',
-      'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
+      'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'tabRec', 'recPanel', 'recChips', 'recList', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
       'editorPanel', 'editorClose', 'editorHelp', 'editorText', 'textBar', 'textDone', 'tapBar', 'tapBtn',
       'tapUndo', 'tapEnd', 'tapRestart', 'tapPlay', 'tapText', 'tapApply', 'tapExport', 'editorRows',
       'tvBtn', 'tvFullscreen'];
@@ -989,7 +1013,8 @@ class UIRenderer {
     el.queuePanel.hidden = name !== 'queue';
     el.searchPanel.hidden = name !== 'search';
     el.libraryPanel.hidden = name !== 'fav' && name !== 'lists';
-    for (const [key, tab] of [['queue', el.tabQueue], ['search', el.tabSearch], ['fav', el.tabFav], ['lists', el.tabLists]])
+    el.recPanel.hidden = name !== 'rec';
+    for (const [key, tab] of [['rec', el.tabRec], ['queue', el.tabQueue], ['search', el.tabSearch], ['fav', el.tabFav], ['lists', el.tabLists]])
       tab.classList.toggle('on', key === name);
   }
 
@@ -1082,6 +1107,28 @@ const OnlineService = {
     }));
   },
 
+  // เพลงแนะนำ: words ว่าง = ชาร์ตเพลงยอดนิยมในไทย (ใช้โควตาน้อย) ไม่งั้นค้นตามคำ
+  // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
+  async recommend(words, key) {
+    const slot = 'karaoke.rec.' + (words || 'chart');
+    try {
+      const saved = JSON.parse(localStorage.getItem(slot));
+      if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return saved.items;
+    } catch {}
+    const items = words ? await this.searchYouTube(words, key) : await this.popularMusic(key);
+    if (items.length) Utils.save('rec.' + (words || 'chart'), JSON.stringify({ at: Date.now(), items }));
+    return items;
+  },
+
+  async popularMusic(key) {
+    const params = new URLSearchParams({ part: 'snippet,status', chart: 'mostPopular', regionCode: 'TH', videoCategoryId: '10', maxResults: '30', key });
+    const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || res.status);
+    return data.items.filter(i => i.status?.embeddable !== false)
+      .map(i => ({ videoId: i.id, title: i.snippet.title, channel: i.snippet.channelTitle }));
+  },
+
   // คืนเฉพาะผลที่มีเนื้อร้องแบบมีเวลา
   async searchLyrics(query) {
     const res = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ q: query }));
@@ -1112,7 +1159,7 @@ class LrcEditor {
     this.rows = item.draft || this.fromLrc(item);
     this.cursor = 0;
     el.editorPanel.hidden = false;
-    el.queuePanel.hidden = el.searchPanel.hidden = el.libraryPanel.hidden = true;
+    el.queuePanel.hidden = el.searchPanel.hidden = el.libraryPanel.hidden = el.recPanel.hidden = true;
     document.querySelector('.tabs').hidden = true;
     document.querySelector('.app').classList.add('editing');
     this.rows.length ? this.showRows() : this.showText();
@@ -1850,14 +1897,18 @@ class RemoteHost {
         app.ui.toast('บันทึก API key จากมือถือแล้ว');
         break;
       }
-      case 'search': this.search(String(c.rid), String(c.words || '').slice(0, 300)); break;
+      case 'search':
+      case 'recommend': this.search(String(c.rid), String(c.words || '').slice(0, 300), c.op); break;
     }
   }
 
   // ค้นหาแทนมือถือ (API key อยู่ที่ทีวีเท่านั้น) แล้วแนบคำตอบไปกับสถานะ
-  async search(rid, words) {
+  async search(rid, words, method) {
     let reply;
-    try { reply = { rid, items: await OnlineService.searchYouTube(words, this.app.apiKey()) }; }
+    try {
+      const find = method === 'recommend' ? 'recommend' : 'searchYouTube';
+      reply = { rid, items: await OnlineService[find](words, this.app.apiKey()) };
+    }
     catch (err) { reply = { rid, error: String(err.message) }; }
     this.replies = [...this.replies.slice(-3), reply];
   }
@@ -1933,7 +1984,8 @@ const RemoteControl = {
     app.apiKey = () => this.hasKey ? 'tv' : '';
     Library.save = () => send({ op: 'library', favorites: Library.favorites, playlists: Library.playlists });
     Library.load = () => {};
-    OnlineService.searchYouTube = words => this.ask(words);
+    OnlineService.searchYouTube = words => this.ask({ op: 'search', words });
+    OnlineService.recommend = words => this.ask({ op: 'recommend', words });
   },
 
   bindExtras() {
@@ -2069,11 +2121,11 @@ const RemoteControl = {
     open ? app.openPlaylist(open) : app.showPlaylists();
   },
 
-  ask(words) {
+  ask(command) {
     const rid = Date.now().toString(36) + (++this.seq);
     return new Promise((resolve, reject) => {
       this.waiting.set(rid, { resolve, reject });
-      this.send({ op: 'search', rid, words });
+      this.send({ ...command, rid });
       setTimeout(() => {
         if (this.waiting.delete(rid)) reject(new Error('ทีวีไม่ตอบ ลองค้นอีกครั้ง'));
       }, 15000);
@@ -2175,9 +2227,11 @@ const App = {
     this.ui.el.modes.forEach(b => { b.onclick = () => this.setCategory(b.dataset.mode); });
     if (resume) this.select(resume, false);
     else this.showSong();
+    if (!this.remote && !this.queue.items.length && this.apiKey()) this.showRec();   // คิวว่าง: เปิดหน้าแนะนำเลย
   },
 
   setCategory(category) {
+    const browsing = !this.ui.el.recPanel.hidden;
     this.category = category === 'listen' ? 'listen' : 'karaoke';
     Utils.save('category', this.category);
     this.ui.el.modes.forEach(b => b.classList.toggle('on', b.dataset.mode === this.category));
@@ -2186,6 +2240,7 @@ const App = {
     this.ui.el.results.replaceChildren(this.ui.make('p', 'hint', 'พิมพ์ชื่อเพลงในช่องค้นหาด้านบน'));
     this.ui.showTab('queue');
     this.refresh();
+    if (browsing) this.showRec();
   },
 
   /* ---------- การเล่นเพลง ---------- */
@@ -2498,6 +2553,7 @@ const App = {
   bindLibrary() {
     const { el } = this.ui;
     el.tabFav.onclick = () => this.showFavorites();
+    el.tabRec.onclick = () => this.showRec(this.recLabel);
     el.tabLists.onclick = () => this.showPlaylists();
     for (const [group, names] of [['', ['ทุกแนวเพลง']], ...Object.entries(GENRES)]) {
       const options = names.map(n => new Option(n, group ? n : ''));
@@ -2606,6 +2662,68 @@ const App = {
     if (Library.playlists.length) ui.renderResults(list, Library.playlists.map(p => ({
       title: p.name, sub: p.songs.length + ' เพลง', action: 'เลือก', onClick: () => add(p)
     })));
+  },
+
+  /* ---------- เพลงแนะนำ ---------- */
+  // ปุ่มหมวดแบบ YouTube : [ชื่อปุ่ม, คำค้น] คำค้นว่าง = ชาร์ตยอดนิยม
+  recChips() {
+    const karaoke = this.category === 'karaoke';
+    const topics = [['ลูกทุ่ง', 'เพลงลูกทุ่งฮิต'], ['สตริง', 'เพลงสตริงฮิต'], ['เพื่อชีวิต', 'เพลงเพื่อชีวิตฮิต'],
+      ['หมอลำ', 'หมอลำฮิต'], ['ยุค 90', 'เพลงยุค 90 ฮิต'], ['สากล', 'เพลงสากลฮิต']];
+    const chips = [['🔥 มาแรง', karaoke ? 'เพลงฮิตใหม่ล่าสุด คาราโอเกะ' : ''],
+      ...topics.map(([label, words]) => [label, karaoke ? words + ' คาราโอเกะ' : words])];
+    const channel = this.queue.current?.channel;
+    if (channel) chips.splice(1, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
+    return chips;
+  },
+
+  async showRec(label) {
+    const { ui } = this;
+    const { recChips, recList } = ui.el;
+    ui.showTab('rec');
+    const chips = this.recChips();
+    const [name, words] = chips.find(c => c[0] === label) || chips[0];
+    this.recLabel = name;
+    recChips.replaceChildren(...chips.map(([text]) => {
+      const b = ui.make('button', text === name ? 'on' : '', text);
+      b.onclick = () => this.showRec(text);
+      return b;
+    }));
+    const seq = this.recSeq = (this.recSeq || 0) + 1;
+    const key = this.apiKey();
+    if (!key) return recList.replaceChildren(ui.make('p', 'hint', 'ใส่ YouTube API key ในแท็บ "ผลค้นหา" ก่อน จึงจะเห็นเพลงแนะนำ'));
+    recList.replaceChildren(ui.make('p', 'hint', 'กำลังโหลดเพลงแนะนำ…'));
+    try {
+      const items = await OnlineService.recommend(words, key);
+      if (seq !== this.recSeq) return;
+      if (!items.length) return recList.replaceChildren(ui.make('p', 'hint', 'ยังไม่มีเพลงแนะนำในหมวดนี้'));
+      const grid = ui.make('div', 'cards');
+      grid.append(...items.map(v => this.recCard(v)));
+      recList.replaceChildren(grid);
+      recList.scrollTop = 0;
+    } catch (err) {
+      if (seq === this.recSeq) recList.replaceChildren(ui.make('p', 'hint', 'โหลดไม่สำเร็จ: ' + err.message));
+    }
+  },
+
+  recCard(v) {
+    const { ui } = this;
+    const song = () => ({ videoId: v.videoId, name: v.title, channel: v.channel, category: this.category });
+    const button = (text, title, onClick, cls) => Object.assign(ui.make('button', cls, text), { title, onclick: onClick });
+    const thumb = button('', 'เพิ่มเข้าคิว', () => this.addSong(song()), 'thumb');
+    thumb.append(Object.assign(ui.make('img'), {
+      src: `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/mqdefault.jpg`, alt: v.title, loading: 'lazy'
+    }));
+    const actions = ui.make('div', 'actions');
+    const heart = button(Library.isFavorite(v.videoId) ? '♥' : '♡', 'ถูกใจ', () => {
+      heart.textContent = Library.toggleFavorite(song()) ? '♥' : '♡';
+      this.refresh();
+    });
+    actions.append(button('＋ เพิ่ม', 'เพิ่มเข้าคิว', () => this.addSong(song())), heart,
+      button('+ลิสต์', 'เพิ่มลงเพลย์ลิสต์', () => this.pickPlaylist(song())));
+    const card = ui.make('div', 'card');
+    card.append(thumb, ui.make('span', 'title', v.title), ui.make('small', '', v.channel), actions);
+    return card;
   },
 
   bindSearch() {
