@@ -57,6 +57,7 @@ header {
   border-bottom: 1px solid var(--border);
 }
 .song-info { flex: 1; min-width: 0; }
+.version { display: block; font-size: .65rem; color: var(--muted); line-height: 1.2; }
 .song-title, .song-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .song-title { font-size: 1.15rem; font-weight: 700; }
 .song-artist { font-size: .85rem; color: var(--muted); }
@@ -291,6 +292,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
     <div class="song-info">
       <div class="song-title" id="songTitle">🎤 คาราโอเกะ</div>
       <div class="song-artist" id="songArtist">ยังไม่ได้เลือกเพลง</div>
+      <small class="version" id="version"></small>
     </div>
     <form id="searchForm">
       <select class="field" id="genre" aria-label="แนวเพลง"></select>
@@ -430,6 +432,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
+const VERSION = '10';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1701,7 +1704,7 @@ class RemoteHost {
       });
       this.timer = setInterval(() => this.broadcast(), 700);
     }
-    return location.href.split('#')[0] + '#p=' + id;
+    return location.origin + location.pathname + '?v=' + VERSION + '#p=' + id;
   }
 
   stopPeer() {
@@ -2586,6 +2589,7 @@ const App = {
 const tvSession = location.hash.match(/^#tv=(\w+)$/);
 const remoteToken = location.hash.match(/^#remote=(\w+)$/);
 const peerTarget = location.hash.match(/^#p=(kr[0-9a-f]{16})$/);
+document.getElementById('version').textContent = 'รุ่น ' + VERSION;
 if (tvSession) TvDisplay.init(tvSession[1]);
 else if (remoteToken) RemoteControl.init(remoteToken[1]);
 else if (peerTarget) RemoteControl.init(null, peerTarget[1]);
