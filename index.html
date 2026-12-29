@@ -506,7 +506,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '25';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '26';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -2986,7 +2986,7 @@ else App.init();
   // ใช้เฉพาะในแอปทีวี (Android WebView) ไม่ยุ่งกับเบราว์เซอร์ปกติและรีโมทมือถือ
   if (!/; wv\)/.test(navigator.userAgent) || /^#(p|remote|tv)=/.test(location.hash)) return;
   const style = document.createElement('style');
-  style.textContent = ':focus { outline: 3px solid #fff !important; outline-offset: 1px; } #tvBtn { display: none !important; }';
+  style.textContent = ':focus { outline: 3px solid #fff !important; outline-offset: 1px; } #tvBtn { display: none !important; } #seekBar { height: 24px; } #seekBar:focus, #volume:focus { background: rgba(255,255,255,.18); border-radius: 12px; }';
   document.head.append(style);
 
   const SELECTOR = 'button, input, select, textarea, summary, a[href]';
@@ -3050,10 +3050,13 @@ else App.init();
     const scope = modal || document;
     const active = document.activeElement;
     const current = active && active !== document.body && scope.contains(active) && active.getBoundingClientRect().width ? active : null;
+    const seek = document.getElementById('seekBar');
+    if (dy < 0 && !modal && current.closest('footer') && current !== seek && !seek.disabled) return focus(seek);
     const item = !modal && current?.closest(ITEM);
     if (item && inList(current, item, dx, dy)) return;
     const list = [...scope.querySelectorAll(SELECTOR)]
-      .filter(el => el !== current && usable(el, current) && !(item && el.closest(ITEM)));
+      .filter(el => el !== current && usable(el, current) && !(item && el.closest(ITEM))
+        && !(dx && current?.closest('footer') && !el.closest('footer')));   // แถบล่าง: ซ้าย/ขวาอยู่ในแถบล่าง
     if (!current) {
       // หน้าจอเพิ่งวาดใหม่: กลับไปปุ่มที่ใกล้ตำแหน่งเดิม
       const near = r => last ? Math.hypot(r.left - last.left, r.top - last.top) : 0;
@@ -3079,12 +3082,32 @@ else App.init();
     if (best) focus(best);
   }
 
+  // แถบเวลา: ครั้งละ 10 วินาที (กดค้าง 30), แถบเสียง: ครั้งละ 5%
+  let target = 0, slidAt = 0;
+  function slide(bar, dir, held) {
+    if (bar.disabled) return;
+    let value = Number(bar.value) + dir * 0.05;
+    if (bar.id === 'seekBar') {
+      // กดรัวๆ ให้นับต่อจากเป้าเดิม เพราะตัวเล่นยังรายงานเวลาเก่าอยู่ชั่วครู่
+      const from = Date.now() - slidAt < 1500 ? target : Number(bar.value);
+      value = target = Math.min(Number(bar.max), Math.max(0, from + dir * (held ? 30 : 10)));
+      slidAt = Date.now();
+    }
+    bar.value = value;
+    bar.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   window.addEventListener('keydown', e => {
     const dir = ARROWS[e.key];
     if (!dir || document.fullscreenElement) return;
     const el = document.activeElement;
     const sideways = dir[0] !== 0;
-    if (sideways && el?.type === 'range') return;                 // ซ้าย/ขวา = เลื่อนแถบ
+    if (sideways && el?.type === 'range') {                       // ซ้าย/ขวา = เลื่อนแถบ
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      slide(el, dir[0], e.repeat);
+      return;
+    }
     if (sideways && el?.matches?.('input, textarea') && el.value) {  // ซ้าย/ขวา = เลื่อนเคอร์เซอร์ในช่องพิมพ์
       const at = el.selectionStart;
       if (dir[0] < 0 ? at > 0 : at < el.value.length) return;
