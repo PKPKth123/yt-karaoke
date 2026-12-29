@@ -283,6 +283,23 @@ body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8p
 .card .actions button:first-child { flex: 1; }
 @media (max-width: 800px) { .tabs { grid-template-columns: repeat(5, 1fr); } .tabs button, .tabs #tabRec, .tabs #tabQueue { grid-column: auto; font-size: .75rem; padding-left: 2px; padding-right: 2px; } }
 
+/* จอเตี้ยแบบทีวี: บีบส่วนหัวให้เตี้ยลง และขยายฝั่งเพลงแนะนำเป็น 3 คอลัมน์ */
+@media (min-width: 801px) and (max-height: 620px) {
+  body:not(.remote-ui):not(.tv) .app.browsing:not(.editing) { grid-template-columns: minmax(0, 45%) minmax(0, 55%); }
+  body:not(.remote-ui):not(.tv) header { padding-top: 4px; padding-bottom: 4px; }
+  body:not(.remote-ui):not(.tv) .modes, body:not(.remote-ui):not(.tv) .tabs { padding-top: 4px; gap: 4px; }
+  body:not(.remote-ui):not(.tv) .modes button, body:not(.remote-ui):not(.tv) .tabs button { min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+  body:not(.remote-ui):not(.tv) .tabs { grid-template-columns: repeat(5, 1fr); }
+  body:not(.remote-ui):not(.tv) .tabs button, body:not(.remote-ui):not(.tv) .tabs #tabRec, body:not(.remote-ui):not(.tv) .tabs #tabQueue { grid-column: auto; font-size: .75rem; padding-left: 2px; padding-right: 2px; }
+  body:not(.remote-ui):not(.tv) .chips { padding: 4px 8px; }
+  body:not(.remote-ui):not(.tv) .chips button { min-height: 28px; padding-top: 0; padding-bottom: 0; font-size: .85rem; }
+  body:not(.remote-ui):not(.tv) footer { padding-top: 2px; padding-bottom: 2px; }
+  body:not(.remote-ui):not(.tv) footer button { min-height: 32px; }
+  body:not(.remote-ui):not(.tv) .card { gap: 2px; }
+  body:not(.remote-ui):not(.tv) .card .title { font-size: .75rem; line-height: 1.35; }
+  body:not(.remote-ui):not(.tv) .card .actions button { min-height: 28px; font-size: .75rem; padding: 0 6px; }
+}
+
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
 .seek-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: .85rem; }
@@ -469,7 +486,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '13';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '14';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1014,6 +1031,7 @@ class UIRenderer {
     el.searchPanel.hidden = name !== 'search';
     el.libraryPanel.hidden = name !== 'fav' && name !== 'lists';
     el.recPanel.hidden = name !== 'rec';
+    document.querySelector('.app').classList.toggle('browsing', name === 'rec');
     for (const [key, tab] of [['rec', el.tabRec], ['queue', el.tabQueue], ['search', el.tabSearch], ['fav', el.tabFav], ['lists', el.tabLists]])
       tab.classList.toggle('on', key === name);
   }
@@ -2799,6 +2817,7 @@ else App.init();
   const focus = el => {
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.closest(ITEM)?.scrollIntoView({ block: 'nearest' });
     last = el.getBoundingClientRect();
   };
 
