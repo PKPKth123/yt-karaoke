@@ -467,7 +467,11 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
         <button id="playBtn">▶ เล่น</button>
         <button id="nextBtn" title="เพลงถัดไป">⏭</button>
       </div>
-      <div class="group" title="ปรับจังหวะเนื้อร้อง (ปุ่ม [ และ ])">
+      <div class="group">
+        <button id="backBtn" title="ถอยหลัง 10 วินาที">⏪ 10 วิ</button>
+        <button id="forwardBtn" title="ข้ามไป 10 วินาที">10 วิ ⏩</button>
+      </div>
+      <div class="group" hidden title="ปรับจังหวะเนื้อร้อง (ปุ่ม [ และ ])">
         <button id="offsetMinus">ช้าลง −0.1</button>
         <span id="offsetValue">0.0 วิ</span>
         <button id="offsetPlus">เร็วขึ้น +0.1</button>
@@ -506,7 +510,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '26';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '27';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -871,7 +875,7 @@ class UIRenderer {
   constructor() {
     const ids = ['stage', 'lyrics', 'lyricsWrap', 'message', 'songTitle', 'songArtist', 'queueList', 'queueCount',
       'clearBtn', 'currentTime', 'duration', 'seekBar', 'playBtn', 'prevBtn', 'nextBtn', 'offsetMinus',
-      'offsetPlus', 'offsetReset', 'offsetValue', 'volume', 'toast', 'fontUp', 'fontDown', 'toggleLyrics',
+      'offsetPlus', 'offsetReset', 'offsetValue', 'backBtn', 'forwardBtn', 'volume', 'toast', 'fontUp', 'fontDown', 'toggleLyrics',
       'fullscreenBtn', 'ytBox', 'tabQueue', 'tabSearch', 'queuePanel', 'searchPanel', 'queueFilter',
       'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'tabRec', 'nextSong', 'recPanel', 'recChips', 'recList', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
       'editorPanel', 'editorClose', 'editorHelp', 'editorText', 'textBar', 'textDone', 'tapBar', 'tapBtn',
@@ -1098,6 +1102,7 @@ class UIRenderer {
     const { seekBar, currentTime } = this.el;
     const valid = Number.isFinite(duration) && duration > 0;
     seekBar.disabled = !valid;
+    this.el.backBtn.disabled = this.el.forwardBtn.disabled = !valid;
     seekBar.max = valid ? duration : 0;
     seekBar.value = valid ? time : 0;
     currentTime.textContent = Utils.formatTime(time);
@@ -1117,7 +1122,7 @@ class UIRenderer {
     const hasLrc = !!item?.lrc;
     el.offsetMinus.disabled = el.offsetPlus.disabled = el.offsetReset.disabled = !hasLrc;
     const listening = item?.category === 'listen';
-    el.offsetMinus.parentElement.hidden = el.editBtn.hidden = el.toggleLyrics.hidden = listening;
+    el.editBtn.hidden = el.toggleLyrics.hidden = listening;
     const v = item?.userOffset || 0;
     el.offsetValue.textContent = `${v > 0 ? '+' : ''}${v.toFixed(1)} วิ`;
   }
@@ -2471,6 +2476,16 @@ const App = {
       this.player.volume = Number(el.volume.value);
       Utils.save('volume', el.volume.value);
     };
+    // กดรัวๆ ให้นับต่อจากเป้าเดิม เพราะตัวเล่นยังรายงานเวลาเก่าอยู่ชั่วครู่
+    let target = 0, jumpedAt = 0;
+    const jump = step => {
+      const from = Date.now() - jumpedAt < 1500 ? target : this.player.time;
+      target = Math.min(this.player.duration || 0, Math.max(0, from + step));
+      jumpedAt = Date.now();
+      this.player.seek(target);
+    };
+    el.backBtn.onclick = () => jump(-10);
+    el.forwardBtn.onclick = () => jump(10);
     el.offsetPlus.onclick = () => this.nudgeOffset(0.1);
     el.offsetMinus.onclick = () => this.nudgeOffset(-0.1);
     el.offsetReset.onclick = () => this.nudgeOffset(0);
