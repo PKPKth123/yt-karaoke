@@ -500,7 +500,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '18';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '19';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1006,6 +1006,7 @@ class UIRenderer {
         b.dataset.action = action;
         actions.append(b);
       };
+      button('play', '▶', 'เล่นเลย');
       button('category', item.category === 'listen' ? '→ 🎤' : '→ 🎧', 'ย้ายไปอีกหมวด');
       button('fav', Library.isFavorite(item.videoId) ? '♥' : '♡', 'ถูกใจ');
       button('list', '+ลิสต์', 'เพิ่มลงเพลย์ลิสต์');
@@ -1070,7 +1071,7 @@ class UIRenderer {
       const info = this.make('div', '', r.title);
       info.append(this.make('small', '', r.sub));
       const actions = this.make('span', 'actions');
-      for (const a of [{ label: r.action, onClick: r.onClick }, ...(r.extra || [])]) {
+      for (const a of [...(r.play ? [{ label: '▶ เล่น', title: 'เล่นเลย', onClick: r.play }] : []), { label: r.action, onClick: r.onClick }, ...(r.extra || [])]) {
         const button = this.make('button', '', a.label);
         if (a.title) button.title = a.title;
         button.onclick = () => a.onClick(button);
@@ -1942,6 +1943,7 @@ class RemoteHost {
       case 'offset': app.nudgeOffset(num(c.value)); break;
       case 'select': if (item) app.select(item, c.autoplay !== false); break;
       case 'add': { const song = this.cleanSong(c.song); if (song) app.addSong(song); break; }
+      case 'playSong': { const song = this.cleanSong(c.song); if (song) app.playSong(song); break; }
       case 'remove': if (item) app.remove(item.id); break;
       case 'playNext': if (item) { queue.playNext(item.id); app.refresh(); } break;
       case 'shift': if (item) { queue.shift(item.id, num(c.step)); app.refresh(); } break;
@@ -2044,6 +2046,10 @@ const RemoteControl = {
     app.addSong = data => {
       send({ op: 'add', song: { category: app.category, ...data } });
       app.ui.toast('ส่งเข้าคิวบนทีวีแล้ว: ' + data.name);
+    };
+    app.playSong = data => {
+      send({ op: 'playSong', song: { category: app.category, ...data } });
+      app.ui.toast('สั่งเล่นบนทีวีแล้ว: ' + data.name);
     };
     app.togglePlay = () => send({ op: 'toggle' });
     app.step = dir => send({ op: dir > 0 ? 'next' : 'prev' });
@@ -2522,6 +2528,13 @@ const App = {
     return item;
   },
 
+  // ปุ่ม "เล่นเลย": ถ้ามีในคิวแล้วเล่นอันนั้น ไม่เพิ่มซ้ำ
+  playSong(data) {
+    const category = data.category || this.category;
+    const item = this.queue.items.find(i => i.videoId === data.videoId && i.category === category) || this.addSong(data);
+    this.select(item, true);
+  },
+
   // ช่องเดียว: ลิงก์ YouTube → เพิ่มเลย, ข้อความ → ค้นหา
   async search(text) {
     const { ui } = this;
@@ -2565,6 +2578,7 @@ const App = {
       if (seq !== this.searchSeq) return;
       ui.renderResults(box, found.map(v => ({
         title: v.title, sub: v.channel, thumb: v.thumb, action: '＋ เพิ่ม',
+        play: () => this.playSong({ videoId: v.videoId, name: v.title, channel: v.channel, category }),
         onClick: () => this.addSong({ videoId: v.videoId, name: v.title, channel: v.channel, category }),
         extra: [
           { label: Library.isFavorite(v.videoId) ? '♥' : '♡', title: 'ถูกใจ', onClick: b => {
@@ -2651,6 +2665,7 @@ const App = {
       sub: (song.category === 'listen' ? '🎧 ฟังเพลง' : '🎤 คาราโอเกะ') + (song.channel ? ' · ' + song.channel : ''),
       action: '＋ เข้าคิว',
       onClick: () => this.addSong(Library.copy(song)),
+      play: () => this.playSong(Library.copy(song)),
       extra
     };
   },
@@ -2799,7 +2814,7 @@ const App = {
       heart.textContent = Library.toggleFavorite(song()) ? '♥' : '♡';
       this.refresh();
     });
-    actions.append(button('＋ เพิ่ม', 'เพิ่มเข้าคิว', () => this.addSong(song())), heart,
+    actions.append(button('▶ เล่น', 'เล่นเลย', () => this.playSong(song())), button('＋', 'เพิ่มเข้าคิว', () => this.addSong(song())), heart,
       button('+ลิสต์', 'เพิ่มลงเพลย์ลิสต์', () => this.pickPlaylist(song())));
     const card = ui.make('div', 'card');
     card.append(thumb, ui.make('span', 'title', v.title), ui.make('small', '', v.channel), actions);
