@@ -314,6 +314,11 @@ body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8p
   body:not(.remote-ui):not(.tv) .card .actions button { min-height: 28px; font-size: .75rem; padding: 0 6px; }
 }
 
+.next-song { font-size: .85rem; font-weight: 700; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-song:empty { display: none; }
+.backup { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.backup button { font-size: .8rem; padding: 2px 10px; }
+
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
 .seek-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: .85rem; }
@@ -353,6 +358,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
     <div class="song-info">
       <div class="song-title" id="songTitle">🎤 คาราโอเกะ</div>
       <div class="song-artist" id="songArtist">ยังไม่ได้เลือกเพลง</div>
+      <div class="next-song" id="nextSong"></div>
       <small class="version" id="version"></small>
     </div>
     <form id="searchForm">
@@ -500,7 +506,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '20';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '21';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -867,7 +873,7 @@ class UIRenderer {
       'clearBtn', 'currentTime', 'duration', 'seekBar', 'playBtn', 'prevBtn', 'nextBtn', 'offsetMinus',
       'offsetPlus', 'offsetReset', 'offsetValue', 'volume', 'toast', 'fontUp', 'fontDown', 'toggleLyrics',
       'fullscreenBtn', 'ytBox', 'tabQueue', 'tabSearch', 'queuePanel', 'searchPanel', 'queueFilter',
-      'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'tabRec', 'recPanel', 'recChips', 'recList', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
+      'searchForm', 'query', 'genre', 'tabFav', 'tabLists', 'tabRec', 'nextSong', 'recPanel', 'recChips', 'recList', 'libraryPanel', 'library', 'keyBox', 'apiKey', 'results', 'countdown', 'editBtn',
       'editorPanel', 'editorClose', 'editorHelp', 'editorText', 'textBar', 'textDone', 'tapBar', 'tapBtn',
       'tapUndo', 'tapEnd', 'tapRestart', 'tapPlay', 'tapText', 'tapApply', 'tapExport', 'editorRows',
       'tvBtn', 'tvFullscreen'];
@@ -1098,6 +1104,8 @@ class UIRenderer {
     const { el } = this;
     const item = queue.current;
     el.playBtn.textContent = paused ? '▶ เล่น' : '❚❚ พัก';
+    const next = item && queue.neighbor(1);
+    el.nextSong.textContent = next ? '⏭ เพลงถัดไป: ' + next.name : '';
     el.playBtn.disabled = !queue.items.length;
     el.prevBtn.disabled = !item;
     el.nextBtn.disabled = !queue.neighbor(1);
@@ -1624,6 +1632,7 @@ const GENRES = {
 const Library = {
   favorites: [],
   playlists: [],
+  history: [],
 
   load() {
     const read = key => {
@@ -1632,14 +1641,42 @@ const Library = {
     };
     this.favorites = read('favorites');
     this.playlists = read('playlists');
+    this.history = read('history');
   },
   save() {
     Utils.save('favorites', JSON.stringify(this.favorites));
     Utils.save('playlists', JSON.stringify(this.playlists));
+    Utils.save('history', JSON.stringify(this.history));
   },
   // เก็บเฉพาะข้อมูลเพลง ไม่เก็บ id ของคิว
   copy({ videoId, name, channel = '', category = 'karaoke', lrc = null, userOffset = 0 }) {
     return { videoId, name, channel, category, lrc, userOffset };
+  },
+  // เพลงที่เล่นล่าสุดอยู่บนสุด เก็บ 50 เพลง
+  addHistory(song) {
+    const same = s => s.videoId === song.videoId && s.category === song.category;
+    this.history = [this.copy(song), ...this.history.filter(s => !same(s))].slice(0, 50);
+    this.save();
+  },
+  // รวมไฟล์สำรองเข้ากับของเดิม (ไม่ลบของที่มีอยู่) คืนจำนวนเพลงที่เพิ่ม
+  merge(backup) {
+    const songs = list => (Array.isArray(list) ? list : []).filter(s => /^[\w-]{11}$/.test(s?.videoId) && s.name).map(s => this.copy(s));
+    let added = 0;
+    const fill = (target, list) => songs(list).forEach(song => {
+      if (target.some(s => s.videoId === song.videoId)) return;
+      target.push(song);
+      added++;
+    });
+    fill(this.favorites, backup.favorites);
+    for (const p of Array.isArray(backup.playlists) ? backup.playlists : []) {
+      const name = String(p?.name || '').slice(0, 60);
+      if (!name) continue;
+      let list = this.playlists.find(x => x.name === name);
+      if (!list) this.playlists.push(list = { name, songs: [] });
+      fill(list.songs, p.songs);
+    }
+    this.save();
+    return added;
   },
   isFavorite(videoId) { return this.favorites.some(s => s.videoId === videoId); },
   toggleFavorite(song) {
@@ -1912,7 +1949,7 @@ class RemoteHost {
       lyricsHidden: app.ui.lyricsHidden,
       hasKey: !!app.apiKey(),
       replies: this.replies,
-      data: { queue: app.queue.items, favorites: Library.favorites, playlists: Library.playlists }
+      data: { queue: app.queue.items, favorites: Library.favorites, playlists: Library.playlists, history: Library.history }
     };
   }
 
@@ -2210,7 +2247,8 @@ const RemoteControl = {
     this.follow();
   },
 
-  syncLibrary({ favorites, playlists }) {
+  syncLibrary({ favorites, playlists, history = [] }) {
+    Library.history = history;
     if (JSON.stringify([favorites, playlists]) === JSON.stringify([Library.favorites, Library.playlists])) return;
     Library.favorites = favorites;
     Library.playlists = playlists;
@@ -2363,6 +2401,11 @@ const App = {
     this.tv?.song();
   },
   refresh() {
+    const playing = this.queue.current;      // จดประวัติบนเครื่องที่เล่นจริงเท่านั้น
+    if (!this.remote && playing && !this.player.paused && this.playedId !== playing.id) {
+      this.playedId = playing.id;
+      Library.addHistory(playing);
+    }
     this.queue.persist();
     this.ui.renderQueue(this.queue, this.category, !this.player.paused);
     this.ui.renderControls(this.queue, this.player.paused);
@@ -2699,12 +2742,45 @@ const App = {
     const { ui } = this;
     ui.showTab('fav');
     const list = ui.make('div');
-    ui.el.library.replaceChildren(ui.make('h3', '', `เพลงที่ถูกใจ (${Library.favorites.length})`), list);
+    ui.el.library.replaceChildren(ui.make('h3', '', `เพลงที่ถูกใจ (${Library.favorites.length})`), this.backupBox(() => this.showFavorites()), list);
     if (!Library.favorites.length) return list.append(ui.make('p', 'hint', 'กด ♡ ที่เพลงในคิวหรือผลค้นหา'));
     ui.renderResults(list, Library.favorites.map(song => this.songRow(song, [
       { label: '+ลิสต์', onClick: () => this.pickPlaylist(song) },
       { label: '♥ เลิกถูกใจ', onClick: () => { Library.toggleFavorite(song); this.showFavorites(); this.refresh(); } }
     ])));
+  },
+
+  // สำรอง/กู้คืนถูกใจกับเพลย์ลิสต์ (แอปทีวีเปิดไฟล์ไม่ได้ จึงให้ทำจากมือถือ)
+  backupBox(redraw) {
+    const { ui } = this;
+    if (!this.remote && /; wv\)/.test(navigator.userAgent))
+      return ui.make('p', 'hint', 'สำรอง/กู้คืนรายการ: ทำจากรีโมทมือถือ');
+    const box = ui.make('div', 'backup');
+    const save = ui.make('button', '', '⬇ สำรองรายการ');
+    const load = ui.make('button', '', '⬆ กู้คืน');
+    const file = Object.assign(ui.make('input'), { type: 'file', accept: '.json,application/json,text/plain', hidden: true });
+    save.onclick = () => {
+      const data = { app: 'karaoke', favorites: Library.favorites, playlists: Library.playlists };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      const now = new Date();
+      const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+      Object.assign(document.createElement('a'), { href: url, download: `karaoke-backup-${day}.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      ui.toast('บันทึกไฟล์สำรองลงเครื่องนี้แล้ว');
+    };
+    load.onclick = () => file.click();
+    file.onchange = async () => {
+      try {
+        const data = JSON.parse(await file.files[0].text());
+        if (data?.app !== 'karaoke') throw new Error();
+        const added = Library.merge(data);
+        ui.toast(`กู้คืนแล้ว เพิ่ม ${added} เพลง`);
+        redraw();
+        this.refresh();
+      } catch { ui.toast('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป'); }
+    };
+    box.append(save, load, file);
+    return box;
   },
 
   // ฟอร์มตั้งชื่อเพลย์ลิสต์ใหม่
@@ -2724,7 +2800,8 @@ const App = {
     const { ui } = this;
     ui.showTab('lists');
     const list = ui.make('div');
-    ui.el.library.replaceChildren(ui.make('h3', '', 'เพลย์ลิสต์ของฉัน'), this.playlistForm(p => this.openPlaylist(p)), list);
+    ui.el.library.replaceChildren(ui.make('h3', '', 'เพลย์ลิสต์ของฉัน'), this.backupBox(() => this.showPlaylists()),
+      this.playlistForm(p => this.openPlaylist(p)), list);
     if (!Library.playlists.length) return list.append(ui.make('p', 'hint', 'ยังไม่มีเพลย์ลิสต์ ตั้งชื่อแล้วกด "สร้าง"'));
     ui.renderResults(list, Library.playlists.map(p => ({
       title: p.name, sub: p.songs.length + ' เพลง', action: 'เปิด',
@@ -2794,6 +2871,7 @@ const App = {
       ['🎉 เพลงดัง 2569-2570', 'เพลงดัง 2569|2570' + suffix]);
     const channel = this.queue.current?.channel;
     if (channel) chips.splice(4, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
+    chips.splice(1, 0, ['🕘 เล่นล่าสุด', 'history']);
     return chips;
   },
 
@@ -2810,6 +2888,15 @@ const App = {
       return b;
     }));
     const seq = this.recSeq = (this.recSeq || 0) + 1;
+    if (words === 'history') {      // ดูประวัติไม่ต้องใช้ API key และไม่เปลืองโควตา
+      const songs = Library.history.filter(x => x.category === this.category);
+      if (!songs.length) return recList.replaceChildren(ui.make('p', 'hint', 'ยังไม่มีประวัติ เล่นเพลงแล้วจะมาอยู่ที่นี่'));
+      const grid = ui.make('div', 'cards');
+      grid.append(...songs.map(x => this.recCard({ videoId: x.videoId, title: x.name, channel: x.channel })));
+      recList.replaceChildren(grid);
+      recList.scrollTop = 0;
+      return;
+    }
     const key = this.apiKey();
     if (!key) return recList.replaceChildren(ui.make('p', 'hint', 'ใส่ YouTube API key ในแท็บ "ผลค้นหา" ก่อน จึงจะเห็นเพลงแนะนำ'));
     recList.replaceChildren(ui.make('p', 'hint', 'กำลังโหลดเพลงแนะนำ…'));
