@@ -500,7 +500,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '17';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '18';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -2745,12 +2745,15 @@ const App = {
   recChips() {
     const karaoke = this.category === 'karaoke';
     const topics = [['ลูกทุ่ง', 'เพลงลูกทุ่งฮิต'], ['สตริง', 'เพลงสตริงฮิต'], ['เพื่อชีวิต', 'เพลงเพื่อชีวิตฮิต'],
-      ['หมอลำ', 'หมอลำฮิต'], ['ยุค 90', 'เพลงยุค 90 ฮิต'], ['สากล', 'เพลงสากลฮิต']];
+      ['ยุค 90', 'เพลงยุค 90 ฮิต']];
     const chips = [['🔥 มาแรง', karaoke ? 'เพลงฮิตใหม่ล่าสุด คาราโอเกะ' : ''],
       ...topics.map(([label, words]) => [label, karaoke ? words + ' คาราโอเกะ' : words])];
-    chips.splice(1, 0, ['👁 ยอดวิว', karaoke ? 'views:คาราโอเกะ เพลงไทย' : 'views:เพลงไทย']);
+    const suffix = karaoke ? ' คาราโอเกะ' : '';
+    chips.splice(1, 0, ['📈 ฮิตติดชาร์ต', 'เพลงฮิตติดชาร์ตไทย' + suffix],
+      ['👁 ยอดวิว', karaoke ? 'views:คาราโอเกะ เพลงไทย' : 'views:เพลงไทย'],
+      ['🎉 เพลงดัง 2569-2570', 'เพลงดัง 2569|2570' + suffix]);
     const channel = this.queue.current?.channel;
-    if (channel) chips.splice(2, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
+    if (channel) chips.splice(4, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
     return chips;
   },
 
