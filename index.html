@@ -510,7 +510,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '27';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '28';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -3009,7 +3009,7 @@ else App.init();
   const ITEM = '.card, .result, #queueList > .item';   // หนึ่งเพลงในรายการ
   let last = null;
 
-  const openModal = () => document.querySelector('.modal:not([hidden])');
+  const openModal = () => document.querySelector('.modal:not([hidden]), #thaiKb:not([hidden])');
   const scroller = el => {
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement)
       if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
@@ -3135,9 +3135,103 @@ else App.init();
   window.__tvBack = () => {
     const modal = openModal();
     if (!modal) return false;
-    modal.querySelector('#qrClose, button')?.click();
+    (modal.querySelector('#qrClose, .kb-close') || modal.querySelector('button'))?.click();
     return true;
   };
+  /* ---------- แป้นพิมพ์ภาษาไทยในแอป (แทนคีย์บอร์ดของทีวี) ---------- */
+  const TEXT = 'input:not([type]), input[type=text], input[type=search]';
+  const THAI = [[...'กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ'],
+    [...'ะัาำิีึืุูเแโใไ็่้๊๋์ๆฯฤ'], [...'1234567890']];
+  const ENGLISH = [[...'abcdefghijklmnopqrstuvwxyz'], [...'1234567890'], [...'-\'&.,!?()']];
+  const kb = document.createElement('div');
+  kb.id = 'thaiKb';
+  kb.hidden = true;
+  let field = null, english = false;
+
+  const keyboardStyle = document.createElement('style');
+  keyboardStyle.textContent = `
+    .app.kb-open { grid-template-columns: minmax(0, 45%) minmax(0, 55%) !important; }
+    aside.kb-open > :not(#thaiKb) { display: none !important; }
+    #thaiKb { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow-y: auto; flex: 1; min-height: 0; }
+    #thaiKb .preview { border: 1px solid var(--accent); border-radius: 8px; padding: 4px 10px; min-height: 34px; white-space: nowrap; overflow: hidden; flex: none; }
+    #thaiKb .keys { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; }
+    #thaiKb button { min-height: 32px; padding: 0; font-size: 1.05rem; }
+    #thaiKb .tools { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr 1.6fr 1fr; gap: 3px; }
+    #thaiKb .tools button { font-size: .85rem; }`;
+  document.head.append(keyboardStyle);
+
+  const key = (label, onClick, cls = '') => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.className = cls;
+    b.onclick = onClick;
+    return b;
+  };
+  const preview = document.createElement('div');
+  preview.className = 'preview';
+  const show = () => { preview.textContent = field.value + '▏'; preview.scrollLeft = preview.scrollWidth; };
+  const type = value => {
+    field.value = field.maxLength > 0 ? value.slice(0, field.maxLength) : value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    show();
+  };
+
+  function draw() {
+    const grids = (english ? ENGLISH : THAI).map(chars => {
+      const grid = document.createElement('div');
+      grid.className = 'keys';
+      // สระและวรรณยุกต์ที่ลอยบน/ล่าง แสดงคู่กับวงกลมประให้อ่านออก
+      grid.append(...chars.map(c => key(/\p{Mn}/u.test(c) ? '◌' + c : c, () => type(field.value + c))));
+      return grid;
+    });
+    const tools = document.createElement('div');
+    tools.className = 'tools';
+    tools.append(
+      key(english ? 'ไทย' : 'ABC', () => { english = !english; draw(); focus(kb.querySelector('.tools button')); }),
+      key('เว้นวรรค', () => type(field.value + ' ')),
+      key('⌫ ลบ', () => type([...field.value].slice(0, -1).join(''))),
+      key('ล้าง', () => type('')),
+      key(field.id === 'query' ? '🔍 ค้นหา' : '✓ ตกลง', () => {
+        if (!field.value.trim()) return;
+        const form = field.form;
+        closeKeyboard();
+        form?.requestSubmit();
+      }),
+      key('✕ ปิด', () => closeKeyboard(), 'kb-close'));
+    kb.replaceChildren(preview, ...grids, tools);
+    show();
+  }
+
+  function openKeyboard(input) {
+    field = input;
+    field.readOnly = true;
+    const aside = document.querySelector('aside');
+    aside.append(kb);
+    aside.classList.add('kb-open');
+    document.querySelector('.app').classList.add('kb-open');
+    kb.hidden = false;
+    draw();
+    focus(kb.querySelector('.keys button'));
+  }
+  function closeKeyboard() {
+    kb.hidden = true;
+    document.querySelector('aside').classList.remove('kb-open');
+    document.querySelector('.app').classList.remove('kb-open');
+    if (field.offsetParent) focus(field);
+  }
+
+  // readOnly กันคีย์บอร์ดของทีวีเด้งขึ้นมาซ้อน
+  document.querySelectorAll(TEXT).forEach(input => { input.readOnly = true; });
+  document.addEventListener('focusin', e => { if (e.target.matches(TEXT)) e.target.readOnly = true; });
+  document.addEventListener('click', e => { if (e.target.matches(TEXT) && kb.hidden) openKeyboard(e.target); });
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.matches?.(TEXT)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (kb.hidden) openKeyboard(e.target);
+  }, true);
+
   setTimeout(() => move(0, 1), 800);
 })();
 </script>
