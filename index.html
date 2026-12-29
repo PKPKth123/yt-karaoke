@@ -500,7 +500,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '16';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '17';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1130,8 +1130,8 @@ const OnlineService = {
     return /^[\w-]{11}$/.test(id || '') ? id : null;
   },
 
-  async searchYouTube(query, key) {
-    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key });
+  async searchYouTube(query, key, extra = {}) {
+    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key, ...extra });
     const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + params);
     const data = await res.json();
     if (!res.ok) {
@@ -1148,26 +1148,59 @@ const OnlineService = {
     }));
   },
 
-  // เพลงแนะนำ: words ว่าง = ชาร์ตเพลงยอดนิยมในไทย (ใช้โควตาน้อย) ไม่งั้นค้นตามคำ
+  // เพลงแนะนำ: words ว่าง = มาแรง, "views:คำค้น" = เรียงตามยอดวิว, อื่นๆ = ค้นตามคำ
   // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
   async recommend(words, key) {
-    const slot = 'karaoke.rec.' + (words || 'chart');
+    const slot = 'rec2.' + (words || 'chart');
     try {
-      const saved = JSON.parse(localStorage.getItem(slot));
+      const saved = JSON.parse(localStorage.getItem('karaoke.' + slot));
       if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return saved.items;
     } catch {}
-    const items = words ? await this.searchYouTube(words, key) : await this.popularMusic(key);
-    if (items.length) Utils.save('rec.' + (words || 'chart'), JSON.stringify({ at: Date.now(), items }));
+    const max = { maxResults: '50' };
+    let items;
+    if (!words) items = await this.trending(key);
+    else if (words.startsWith('views:')) items = await this.mostViewed(words.slice(6), key);
+    else items = await this.searchYouTube(words, key, max);
+    if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items }));
     return items;
   },
 
-  async popularMusic(key) {
-    const params = new URLSearchParams({ part: 'snippet,status', chart: 'mostPopular', regionCode: 'TH', videoCategoryId: '10', maxResults: '30', key });
+  // ชาร์ตเพลงมาแรงในไทย ถ้าได้น้อยจะเติมเพลงใหม่จากการค้นหา
+  async trending(key) {
+    const items = await this.popularMusic(key);
+    if (items.length < 40) {
+      try {
+        items.push(...await this.searchYouTube('เพลงใหม่มาแรง', key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' }));
+      } catch (err) { if (!items.length) throw err; }
+    }
+    return [...new Map(items.map(v => [v.videoId, v])).values()].slice(0, 80);
+  },
+
+  async mostViewed(query, key) {
+    const extra = { maxResults: '50', order: 'viewCount', regionCode: 'TH', relevanceLanguage: 'th' };
+    if (!query.includes('คาราโอเกะ')) extra.videoCategoryId = '10';
+    const items = await this.searchYouTube(query, key, extra);
+    if (!items.length) return items;
+    const params = new URLSearchParams({ part: 'statistics', id: items.map(v => v.videoId).join(','), key });
     const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || res.status);
-    return data.items.filter(i => i.status?.embeddable !== false)
-      .map(i => ({ videoId: i.id, title: i.snippet.title, channel: i.snippet.channelTitle }));
+    if (!res.ok) return items;      // ไม่ได้ตัวเลขก็ยังแสดงรายการตามลำดับยอดวิวจาก YouTube
+    const views = new Map((await res.json()).items.map(i => [i.id, Number(i.statistics?.viewCount) || 0]));
+    return items.map(v => ({ ...v, views: views.get(v.videoId) || 0 })).sort((x, y) => y.views - x.views);
+  },
+
+  async popularMusic(key) {
+    const params = new URLSearchParams({ part: 'snippet,status,statistics', chart: 'mostPopular', regionCode: 'TH', videoCategoryId: '10', maxResults: '50', key });
+    const items = [];
+    for (let page = 0; page < 2; page++) {
+      const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
+      const data = await res.json();
+      if (!res.ok) { if (items.length) break; throw new Error(data.error?.message || res.status); }
+      items.push(...data.items.filter(i => i.status?.embeddable !== false)
+        .map(i => ({ videoId: i.id, title: i.snippet.title, channel: i.snippet.channelTitle, views: Number(i.statistics?.viewCount) || 0 })));
+      if (!data.nextPageToken) break;
+      params.set('pageToken', data.nextPageToken);
+    }
+    return items;
   },
 
   // คืนเฉพาะผลที่มีเนื้อร้องแบบมีเวลา
@@ -1951,7 +1984,8 @@ class RemoteHost {
       reply = { rid, items: await OnlineService[find](words, this.app.apiKey()) };
     }
     catch (err) { reply = { rid, error: String(err.message) }; }
-    this.replies = [...this.replies.slice(-3), reply];
+    this.replies = [...this.replies.slice(-1), reply];
+    setTimeout(() => { this.replies = this.replies.filter(r => r !== reply); }, 20000);
   }
 }
 
@@ -2714,8 +2748,9 @@ const App = {
       ['หมอลำ', 'หมอลำฮิต'], ['ยุค 90', 'เพลงยุค 90 ฮิต'], ['สากล', 'เพลงสากลฮิต']];
     const chips = [['🔥 มาแรง', karaoke ? 'เพลงฮิตใหม่ล่าสุด คาราโอเกะ' : ''],
       ...topics.map(([label, words]) => [label, karaoke ? words + ' คาราโอเกะ' : words])];
+    chips.splice(1, 0, ['👁 ยอดวิว', karaoke ? 'views:คาราโอเกะ เพลงไทย' : 'views:เพลงไทย']);
     const channel = this.queue.current?.channel;
-    if (channel) chips.splice(1, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
+    if (channel) chips.splice(2, 0, ['จากช่อง ' + channel.slice(0, 20), karaoke ? channel + ' คาราโอเกะ' : channel]);
     return chips;
   },
 
@@ -2765,6 +2800,7 @@ const App = {
       button('+ลิสต์', 'เพิ่มลงเพลย์ลิสต์', () => this.pickPlaylist(song())));
     const card = ui.make('div', 'card');
     card.append(thumb, ui.make('span', 'title', v.title), ui.make('small', '', v.channel), actions);
+    if (v.views) actions.before(ui.make('small', '', 'ดู ' + (v.views >= 1e6 ? +(v.views / 1e6).toFixed(1) + ' ล้าน' : v.views.toLocaleString('en-US')) + ' ครั้ง'));
     return card;
   },
 
