@@ -500,7 +500,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '19';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '20';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -848,7 +848,9 @@ class QueueManager {
       const saved = localStorage.getItem('karaoke.queue') ?? localStorage.getItem('karaoke.online');
       for (const data of JSON.parse(saved || '[]')) {
         if (!data.videoId) continue;
-        const item = this.add(data);
+        const same = this.items.find(i => i.videoId === data.videoId && i.category === (data.category || 'karaoke'));
+        const item = same || this.add(data);
+        if (same && !same.lrc && data.lrc) same.lrc = data.lrc;
         if (data.current) resume = item;
       }
     } catch (err) { console.warn(err); }
@@ -1149,19 +1151,33 @@ const OnlineService = {
     }));
   },
 
+  // ตัดรายการซ้ำ: คลิปเดียวกัน หรือชื่อเดียวกันที่ต่างแค่คำว่า Official / MV / Audio
+  unique(items) {
+    const seen = new Set();
+    return items.filter(v => {
+      const title = String(v.title).normalize('NFC').toLowerCase()
+        .replace(/\b(official|music video|lyrics? video|mv|m\/v|audio|visualizer|hd|4k)\b/g, '')
+        .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+      if (seen.has(v.videoId) || (title && seen.has('t:' + title))) return false;
+      seen.add(v.videoId).add('t:' + title);
+      return true;
+    });
+  },
+
   // เพลงแนะนำ: words ว่าง = มาแรง, "views:คำค้น" = เรียงตามยอดวิว, อื่นๆ = ค้นตามคำ
   // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
   async recommend(words, key) {
     const slot = 'rec2.' + (words || 'chart');
     try {
       const saved = JSON.parse(localStorage.getItem('karaoke.' + slot));
-      if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return saved.items;
+      if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return this.unique(saved.items);
     } catch {}
     const max = { maxResults: '50' };
     let items;
     if (!words) items = await this.trending(key);
     else if (words.startsWith('views:')) items = await this.mostViewed(words.slice(6), key);
     else items = await this.searchYouTube(words, key, max);
+    items = this.unique(items);
     if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items }));
     return items;
   },
@@ -2044,6 +2060,9 @@ const RemoteControl = {
     app.remote = true;
     app.select = (item, autoplay) => item && send({ op: 'select', id: item.id, autoplay });
     app.addSong = data => {
+      const category = data.category || app.category;
+      if (app.queue.items.some(i => i.videoId === data.videoId && i.category === category))
+        return app.ui.toast('เพลงนี้อยู่ในคิวแล้ว: ' + data.name);
       send({ op: 'add', song: { category: app.category, ...data } });
       app.ui.toast('ส่งเข้าคิวบนทีวีแล้ว: ' + data.name);
     };
@@ -2521,6 +2540,12 @@ const App = {
   apiKey() { return this.ui.el.apiKey.value.trim() || CONFIG.YOUTUBE_API_KEY; },
 
   addSong(data) {
+    const category = data.category || this.category;
+    const same = this.queue.items.find(i => i.videoId === data.videoId && i.category === category);
+    if (same) {
+      this.ui.toast('เพลงนี้อยู่ในคิวแล้ว: ' + same.name);
+      return same;
+    }
     const item = this.queue.add({ category: this.category, ...data });
     if (!this.queue.current) this.select(item, false);
     else this.refresh();
@@ -2576,7 +2601,7 @@ const App = {
     try {
       const found = await OnlineService.searchYouTube(words, key);
       if (seq !== this.searchSeq) return;
-      ui.renderResults(box, found.map(v => ({
+      ui.renderResults(box, OnlineService.unique(found).map(v => ({
         title: v.title, sub: v.channel, thumb: v.thumb, action: '＋ เพิ่ม',
         play: () => this.playSong({ videoId: v.videoId, name: v.title, channel: v.channel, category }),
         onClick: () => this.addSong({ videoId: v.videoId, name: v.title, channel: v.channel, category }),
