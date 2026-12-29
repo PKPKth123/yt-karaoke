@@ -240,16 +240,28 @@ body.tv .yt-box { top: 0; }
 .modal-box canvas { width: 100%; max-width: 280px; margin: 12px auto; display: block; image-rendering: pixelated; }
 .modal-box .hint { overflow-wrap: anywhere; }
 /* มือถือ: ใช้หน้าจอเดียวกับหน้าเว็บ ตัดเฉพาะสิ่งที่ทำบนมือถือไม่ได้ */
-body.remote-ui #remoteBtn, body.remote-ui #tvBtn, body.remote-ui #editBtn, body.remote-ui #fullscreenBtn, body.remote-ui .yt-box { display: none !important; }
-body.remote-ui .app { grid-template-rows: auto minmax(0, 2fr) minmax(0, 5fr) auto; }
-body.remote-ui .stage .lyrics-wrap { top: 0 !important; }
+body.remote-ui #remoteBtn, body.remote-ui #tvBtn, body.remote-ui #editBtn, body.remote-ui #fullscreenBtn { display: none !important; }
+body:not(.remote-ui) #videoBtn { display: none; }
+/* มือถือเลื่อนดูได้ทั้งหน้า วิดีโออยู่บน เนื้อร้องอยู่ใต้วิดีโอ (ไม่มีสิ่งใดทับตัวเล่น) */
+body.remote-ui { overflow: auto; --video: max(200px, min(56.25vw, 60vh)); }
+body.remote-ui .app { display: flex; flex-direction: column; height: auto; min-height: 100vh; min-height: 100dvh; }
+body.remote-ui .stage { flex: none; height: 180px; }
+body.remote-ui .stage.is-youtube:not(.no-video) { height: calc(56px + var(--video)); }
+body.remote-ui .stage.is-youtube.has-lyrics:not(.listen) { height: calc(56px + var(--video) + 150px); }
+body.remote-ui .stage .yt-box { top: 56px; bottom: auto; height: var(--video); min-height: 0; }
+body.remote-ui .stage .lyrics-wrap { top: calc(56px + var(--video)) !important; }
+body.remote-ui .stage.no-video .yt-box { display: none; }
+body.remote-ui .stage.no-video .lyrics-wrap { top: 56px !important; }
+body.remote-ui .stage.no-video.has-lyrics:not(.listen) { height: 220px; }
 body.remote-ui .stage .message:not([hidden]) { display: flex; padding: 8px; gap: 2px; }
 body.remote-ui .message strong { font-size: 1.1rem; }
 body.remote-ui .line { font-size: 1.1rem; }
 body.remote-ui .line.active { font-size: 1.5rem; }
 body.remote-ui .stage-tools { opacity: 1; }
 body.remote-ui header { gap: 6px; padding: 6px 8px; }
-body.remote-ui footer { padding: 4px 8px 6px; }
+body.remote-ui aside { flex: 1 0 auto; border-left: 0; }
+body.remote-ui .panel, body.remote-ui .scroll, body.remote-ui #queueList { flex: none; overflow: visible; }
+body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8px 6px; }
 .link-status { position: fixed; left: 0; right: 0; top: 0; z-index: 40; background: var(--danger); color: #1a0005; text-align: center; padding: 4px 8px; font-size: .85rem; font-weight: 700; }
 @media (min-width: 801px) { body.remote-ui .app { grid-template-rows: auto minmax(0, 1fr) auto; } }
 
@@ -320,6 +332,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
       <button id="fontUp" title="เพิ่มขนาดเนื้อร้อง">ก+</button>
       <button id="toggleLyrics" title="ซ่อน/แสดงเนื้อร้อง">เนื้อร้อง</button>
       <button id="editBtn" title="แก้เวลาเนื้อร้อง">✎ แก้เวลา</button>
+      <button id="videoBtn" title="เปิด/ปิดวิดีโอบนมือถือ">ปิดวิดีโอ</button>
       <button id="fullscreenBtn" title="เต็มจอ (F)">⛶</button>
     </div>
   </main>
@@ -432,7 +445,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '10';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '11';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1891,6 +1904,7 @@ const RemoteControl = {
     this.adapt();
     App.init();
     this.bindExtras();
+    this.initVideo();
     this.status('กำลังเชื่อมต่อกับทีวี…');
     peerId ? this.connectPeer() : this.poll();
   },
@@ -1947,11 +1961,50 @@ const RemoteControl = {
     // จอมือถือไม่มีวิดีโอ: แสดงชื่อเพลงเมื่อไม่มีเนื้อร้อง
     app.ui.renderMessage = item => {
       const hasLyrics = !!item?.lrc && item.category !== 'listen' && !app.ui.lyricsHidden;
-      el.message.hidden = hasLyrics;
+      el.message.hidden = hasLyrics || (!!item && !this.videoOff);
       el.message.replaceChildren(app.ui.make('strong', '', item ? item.name : 'ยังไม่ได้เลือกเพลง'),
         app.ui.make('span', '', item ? 'กำลังเล่นบนทีวี' : 'ค้นหาเพลงแล้วกด ＋ เพิ่ม'));
     };
     app.ui.renderMessage(null);
+  },
+
+  initVideo() {
+    const noop = () => {};
+    this.video = new YouTubeEngine({ onTime: noop, onState: noop, onEnded: noop, onError: text => App.ui.toast(text) });
+    this.video.muted = true;
+    this.videoOff = false;
+    this.lastSeek = 0;
+    const button = document.getElementById('videoBtn');
+    button.onclick = () => {
+      this.videoOff = !this.videoOff;
+      button.textContent = this.videoOff ? 'เปิดวิดีโอ' : 'ปิดวิดีโอ';
+      App.ui.el.stage.classList.toggle('no-video', this.videoOff);
+      this.follow();
+    };
+  },
+
+  // ให้วิดีโอบนมือถือเล่น/พัก/เลื่อนเวลาตามทีวี
+  follow() {
+    const item = App.queue.current;
+    const playing = !App.player.paused;
+    if (!item || this.videoOff) {
+      if (this.videoId) { this.video.unload(); this.videoId = null; }
+      return;
+    }
+    if (this.videoId !== item.videoId) {
+      this.videoId = item.videoId;
+      this.lastSeek = 0;
+      this.video.load(item, playing);
+      return;
+    }
+    if (!this.video.ready) return;
+    if (playing && this.video.paused) this.video.play();
+    else if (!playing && !this.video.paused) this.video.pause();
+    // เลื่อนเวลาเมื่อคลาดกันเกิน 1.5 วินาที และเว้นช่วงให้โหลดทัน
+    if (playing && Math.abs(this.video.time - App.player.time) > 1.5 && Date.now() - this.lastSeek > 3000) {
+      this.lastSeek = Date.now();
+      this.video.seek(App.player.time);
+    }
   },
 
   status(text) {
@@ -2002,6 +2055,7 @@ const RemoteControl = {
     }
     if (document.activeElement !== el.volume) el.volume.value = s.volume;
     if (document.activeElement !== el.seekBar) app.sync();
+    this.follow();
   },
 
   syncLibrary({ favorites, playlists }) {
