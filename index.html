@@ -506,7 +506,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '24';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '25';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -989,6 +989,8 @@ class UIRenderer {
     }
 
     const scroll = queueList.scrollTop;
+    const focused = queueList.contains(document.activeElement) ? document.activeElement : null;
+    const keep = focused && { id: focused.closest('.item')?.dataset.id, action: focused.dataset.action, main: focused.classList.contains('item-main') };
     queueList.replaceChildren(...items.map((item, i) => {
       const isCurrent = item.id === queue.currentId;
       const li = this.make('li', 'item' + (isCurrent ? ' current' : ''));
@@ -1014,7 +1016,8 @@ class UIRenderer {
         b.dataset.action = action;
         actions.append(b);
       };
-      button('play', '▶', 'เล่นเลย');
+      const on = isCurrent && playing;
+      button('play', on ? '❚❚' : '▶', on ? 'พักเพลง' : 'เล่นเลย');
       button('category', item.category === 'listen' ? '→ 🎤' : '→ 🎧', 'ย้ายไปอีกหมวด');
       button('fav', Library.isFavorite(item.videoId) ? '♥' : '♡', 'ถูกใจ');
       button('list', '+ลิสต์', 'เพิ่มลงเพลย์ลิสต์');
@@ -1029,6 +1032,7 @@ class UIRenderer {
     }));
     queueList.scrollTop = scroll;
     this.filterQueue();
+    if (keep) queueList.querySelector(`.item[data-id="${keep.id}"] ${keep.main ? '.item-main' : `.item-actions [data-action="${keep.action}"]`}`)?.focus({ preventScroll: true });
   }
 
   // ค้นบางส่วนของชื่อเพลง/ศิลปิน: ไม่สนช่องว่าง และทุกคำที่พิมพ์ต้องพบ (สลับลำดับได้)
@@ -2521,7 +2525,7 @@ const App = {
       if (!button) return;
       const id = Number(button.closest('.item').dataset.id);
       switch (button.dataset.action) {
-        case 'play': this.select(this.queue.get(id), true); break;
+        case 'play': if (id === this.queue.currentId) this.togglePlay(); else this.select(this.queue.get(id), true); break;
         case 'up': this.queue.shift(id, -1); this.refresh(); break;
         case 'down': this.queue.shift(id, 1); this.refresh(); break;
         case 'remove': this.remove(id); break;
@@ -3011,6 +3015,13 @@ else App.init();
     last = el.getBoundingClientRect();
   };
 
+  const toPlay = () => {
+    const play = document.getElementById('playBtn');
+    if (play.disabled) return false;
+    focus(play);
+    return true;
+  };
+
   // อยู่ในรายชื่อเพลง: ขึ้น/ลง = ทีละเพลง, ซ้าย/ขวา = ปุ่มของเพลงในแถวนั้น ไม่กระโดดออกไปเอง
   function inList(current, item, dx, dy) {
     const items = [...item.parentElement.children].filter(el => el.matches(ITEM) && el.offsetParent);
@@ -3024,12 +3035,14 @@ else App.init();
     if (dy) {
       const row = rows[r + dy];
       if (row) focus(buttons(row[Math.min(rows[r].indexOf(item), row.length - 1)])[0]);
-      return !!row || dy > 0;          // สุดรายการด้านล่าง: อยู่ที่เดิม, ด้านบน: ออกไปที่ปุ่มหมวด
+      else if (dy > 0) return toPlay();   // สุดรายการด้านล่าง: ไปปุ่มเล่น/พัก
+      return !!row;                       // ด้านบน: ออกไปที่ปุ่มหมวด
     }
     const sequence = rows[r].flatMap(buttons);
     const next = sequence[sequence.indexOf(current) + dx];
     if (next) focus(next);
-    return !!next || dx > 0;
+    else if (dx < 0) return toPlay();     // ซ้ายสุด: ไปปุ่มเล่น/พัก
+    return true;
   }
 
   function move(dx, dy) {
