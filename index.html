@@ -404,7 +404,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
         <span class="hint">ลากเพื่อสลับลำดับ</span>
         <button id="clearBtn">ล้างคิว</button>
       </div>
-      <input type="search" class="field queue-filter" id="queueFilter" placeholder="🔍 ค้นหาชื่อเพลง / ศิลปิน">
+      <input type="search" class="field queue-filter" id="queueFilter" hidden placeholder="🔍 ค้นหาชื่อเพลง / ศิลปิน">
       <ul id="queueList"></ul>
     </section>
 
@@ -500,7 +500,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '15';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '16';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
