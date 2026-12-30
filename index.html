@@ -319,6 +319,8 @@ body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8p
 .backup { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .backup button { font-size: .8rem; padding: 2px 10px; }
 
+.play-all { width: 100%; margin-bottom: 8px; background: var(--accent); border-color: var(--accent); color: #1a1400; font-weight: 700; }
+
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
 .seek-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: .85rem; }
@@ -510,7 +512,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '30';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '31';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -2021,6 +2023,7 @@ class RemoteHost {
       case 'offset': app.nudgeOffset(num(c.value)); break;
       case 'select': if (item) app.select(item, c.autoplay !== false); break;
       case 'add': { const song = this.cleanSong(c.song); if (song) app.addSong(song); break; }
+      case 'playAll': app.playAll(c.category === 'listen' ? 'listen' : 'karaoke'); break;
       case 'playSong': { const song = this.cleanSong(c.song); if (song) app.playSong(song); break; }
       case 'remove': if (item) app.remove(item.id); break;
       case 'playNext': if (item) { queue.playNext(item.id); app.refresh(); } break;
@@ -2127,6 +2130,10 @@ const RemoteControl = {
         return app.ui.toast('เพลงนี้อยู่ในคิวแล้ว: ' + data.name);
       send({ op: 'add', song: { category: app.category, ...data } });
       app.ui.toast('ส่งเข้าคิวบนทีวีแล้ว: ' + data.name);
+    };
+    app.playAll = () => {
+      send({ op: 'playAll', category: app.category });
+      app.ui.toast('สั่งเล่นเพลงที่ถูกใจบนทีวีแล้ว');
     };
     app.playSong = data => {
       send({ op: 'playSong', song: { category: app.category, ...data } });
@@ -2411,7 +2418,7 @@ const App = {
     if (!item) return;
     if (this.editor?.item && this.editor.item !== item) this.editor.close();
     this.queue.currentId = item.id;
-    this.queue.items = this.queue.items.filter(i => !i.temp || i === item);
+    this.queue.items = this.queue.items.filter(i => !i.temp || i === item || (item.group && i.group === item.group));
     if (this.category && item.category !== this.category) this.setCategory(item.category);
     if (location.protocol === 'file:') this.ui.toast('ต้องเปิดผ่านลิงก์ http/https จึงจะเล่น YouTube ได้');
     else this.player.load(item, autoplay);
@@ -2623,6 +2630,7 @@ const App = {
     const same = this.queue.items.find(i => i.videoId === data.videoId && i.category === category);
     if (same?.temp) {      // กำลังเล่นแบบชั่วคราวอยู่ กด ＋ = เก็บเข้าคิว
       delete same.temp;
+      delete same.group;
       this.refresh();
       this.ui.toast('เพิ่มเข้าคิวแล้ว: ' + same.name);
       return same;
@@ -2644,6 +2652,24 @@ const App = {
     const item = this.queue.items.find(i => i.videoId === data.videoId && i.category === category)
       || this.queue.addTemp({ ...data, category });
     this.select(item, true);
+  },
+
+  // เล่นเพลงที่ถูกใจของหมวดนี้ต่อกันทั้งหมด โดยไม่เข้ารายการคิว
+  playAll(category = this.category) {
+    const songs = Library.favorites.filter(s => s.category === category);
+    if (!songs.length) return;
+    const { queue } = this;
+    queue.items = queue.items.filter(i => !i.temp);
+    let at = queue.current ? queue.indexOf(queue.currentId) + 1 : 0;
+    const group = queue.nextId;
+    const added = songs.map(song => {
+      const item = queue.add(Library.copy(song));
+      queue.items.pop();
+      queue.items.splice(at++, 0, Object.assign(item, { temp: true, group }));
+      return item;
+    });
+    this.select(added[0], true);
+    this.ui.toast(`เล่นเพลงที่ถูกใจ ${added.length} เพลง`);
   },
 
   // ช่องเดียว: ลิงก์ YouTube → เพิ่มเลย, ข้อความ → ค้นหา
@@ -2786,6 +2812,12 @@ const App = {
     ui.showTab('fav');
     const list = ui.make('div');
     ui.el.library.replaceChildren(ui.make('h3', '', `เพลงที่ถูกใจ (${Library.favorites.length})`), this.backupBox(() => this.showFavorites()), list);
+    const count = Library.favorites.filter(s => s.category === this.category).length;
+    if (count) {
+      const all = ui.make('button', 'play-all', `▶ เล่นทั้งหมด (${count} เพลง)`);
+      all.onclick = () => this.playAll();
+      list.before(all);
+    }
     if (!Library.favorites.length) return list.append(ui.make('p', 'hint', 'กด ♡ ที่เพลงในคิวหรือผลค้นหา'));
     ui.renderResults(list, Library.favorites.map(song => this.songRow(song, [
       { label: '+ลิสต์', onClick: () => this.pickPlaylist(song) },
