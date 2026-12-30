@@ -510,7 +510,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '29';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '30';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -811,6 +811,16 @@ class QueueManager {
   }
 
   list(category) { return this.items.filter(i => i.category === category); }
+  // เฉพาะเพลงที่จองคิวจริง (ไม่รวมเพลงที่กดเล่นทันที)
+  queued(category) { return this.list(category).filter(i => !i.temp); }
+  // ใส่เพลงชั่วคราวต่อจากเพลงปัจจุบัน เล่นจบแล้วจะต่อด้วยคิวที่เหลือ
+  addTemp(data) {
+    const item = this.add(data);
+    item.temp = true;
+    this.items.pop();
+    this.items.splice(this.current ? this.indexOf(this.currentId) + 1 : 0, 0, item);
+    return item;
+  }
   neighbor(step) {
     const current = this.current;
     if (!current) return null;
@@ -839,17 +849,17 @@ class QueueManager {
   // เลื่อนขึ้น/ลงหนึ่งขั้นภายในหมวด
   shift(id, step) {
     const item = this.get(id);
-    const list = this.list(item.category);
+    const list = this.queued(item.category);
     const other = list[list.indexOf(item) + step];
     if (other) this.move(id, this.indexOf(other.id));
   }
   clear(category) {
-    this.items = this.items.filter(i => i.category !== category);
+    this.items = this.items.filter(i => i.category !== category || (i.temp && i.id === this.currentId));
     if (!this.current) this.currentId = null;
   }
 
   persist() {
-    Utils.save('queue', JSON.stringify(this.items.map(({ id, ...item }) => ({ ...item, current: id === this.currentId }))));
+    Utils.save('queue', JSON.stringify(this.items.filter(i => !i.temp).map(({ id, ...item }) => ({ ...item, current: id === this.currentId }))));
   }
   // คืนเพลงที่ค้างไว้ก่อนปิดหน้า (รายการไฟล์ในเครื่องจากเวอร์ชันก่อนจะถูกข้าม)
   restore() {
@@ -982,7 +992,7 @@ class UIRenderer {
   }
 
   renderQueue(queue, category, playing) {
-    const items = queue.list(category);
+    const items = queue.queued(category);
     const { queueList, queueCount, clearBtn } = this.el;
     queueCount.textContent = `(${items.length})`;
     clearBtn.disabled = !items.length;
@@ -2113,7 +2123,7 @@ const RemoteControl = {
     app.select = (item, autoplay) => item && send({ op: 'select', id: item.id, autoplay });
     app.addSong = data => {
       const category = data.category || app.category;
-      if (app.queue.items.some(i => i.videoId === data.videoId && i.category === category))
+      if (app.queue.items.some(i => !i.temp && i.videoId === data.videoId && i.category === category))
         return app.ui.toast('เพลงนี้อยู่ในคิวแล้ว: ' + data.name);
       send({ op: 'add', song: { category: app.category, ...data } });
       app.ui.toast('ส่งเข้าคิวบนทีวีแล้ว: ' + data.name);
@@ -2401,6 +2411,7 @@ const App = {
     if (!item) return;
     if (this.editor?.item && this.editor.item !== item) this.editor.close();
     this.queue.currentId = item.id;
+    this.queue.items = this.queue.items.filter(i => !i.temp || i === item);
     if (this.category && item.category !== this.category) this.setCategory(item.category);
     if (location.protocol === 'file:') this.ui.toast('ต้องเปิดผ่านลิงก์ http/https จึงจะเล่น YouTube ได้');
     else this.player.load(item, autoplay);
@@ -2610,6 +2621,12 @@ const App = {
   addSong(data) {
     const category = data.category || this.category;
     const same = this.queue.items.find(i => i.videoId === data.videoId && i.category === category);
+    if (same?.temp) {      // กำลังเล่นแบบชั่วคราวอยู่ กด ＋ = เก็บเข้าคิว
+      delete same.temp;
+      this.refresh();
+      this.ui.toast('เพิ่มเข้าคิวแล้ว: ' + same.name);
+      return same;
+    }
     if (same) {
       this.ui.toast('เพลงนี้อยู่ในคิวแล้ว: ' + same.name);
       return same;
@@ -2621,10 +2638,11 @@ const App = {
     return item;
   },
 
-  // ปุ่ม "เล่นเลย": ถ้ามีในคิวแล้วเล่นอันนั้น ไม่เพิ่มซ้ำ
+  // ปุ่ม "เล่นเลย": เล่นทันทีโดยไม่เข้าคิว (ถ้าเพลงอยู่ในคิวอยู่แล้วก็เล่นอันนั้น)
   playSong(data) {
     const category = data.category || this.category;
-    const item = this.queue.items.find(i => i.videoId === data.videoId && i.category === category) || this.addSong(data);
+    const item = this.queue.items.find(i => i.videoId === data.videoId && i.category === category)
+      || this.queue.addTemp({ ...data, category });
     this.select(item, true);
   },
 
@@ -2855,7 +2873,7 @@ const App = {
         ui.toast(`เพิ่ม ${playlist.songs.length} เพลงเข้าคิวแล้ว`);
       }), ' ',
       button('บันทึกคิวตอนนี้ลงลิสต์', () => {
-        this.queue.list(this.category).forEach(song => Library.addTo(playlist, song));
+        this.queue.queued(this.category).forEach(song => Library.addTo(playlist, song));
         this.openPlaylist(playlist);
       }),
       list);
@@ -2942,7 +2960,7 @@ const App = {
     const { ui } = this;
     const song = () => ({ videoId: v.videoId, name: v.title, channel: v.channel, category: this.category });
     const button = (text, title, onClick, cls) => Object.assign(ui.make('button', cls, text), { title, onclick: onClick });
-    const thumb = button('', 'เพิ่มเข้าคิว', () => this.addSong(song()), 'thumb');
+    const thumb = button('', 'เล่นเลย', () => this.playSong(song()), 'thumb');
     thumb.append(Object.assign(ui.make('img'), {
       src: `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/mqdefault.jpg`, alt: v.title, loading: 'lazy'
     }));
