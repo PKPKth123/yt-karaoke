@@ -321,6 +321,9 @@ body.remote-ui footer { position: sticky; bottom: 0; z-index: 5; padding: 4px 8p
 
 .play-all { width: 100%; margin-bottom: 8px; background: var(--accent); border-color: var(--accent); color: #1a1400; font-weight: 700; }
 
+.rec-new, .rec-more { width: 100%; margin: 0 0 8px; font-weight: 700; }
+.rec-more { margin: 10px 0 0; }
+
 /* ============ แถบควบคุม ============ */
 footer { grid-area: controls; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 16px 10px; }
 .seek-row { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; font-size: .85rem; }
@@ -512,7 +515,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '31';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '32';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1166,7 +1169,7 @@ const OnlineService = {
 
   async searchYouTube(query, key, extra = {}) {
     const memoKey = JSON.stringify([query, extra]), hit = this.memo.get(memoKey);
-    if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.items;
+    if (hit && Date.now() - hit.at < 3600 * 1000) return hit.items;
     const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key, ...extra });
     const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + params);
     const data = await res.json();
@@ -1182,6 +1185,7 @@ const OnlineService = {
       channel: decode(i.snippet.channelTitle),
       thumb: i.snippet.thumbnails.default.url
     }));
+    items.next = data.nextPageToken || null;
     this.memo.set(memoKey, { at: Date.now(), items });
     return items;
   },
@@ -1201,20 +1205,45 @@ const OnlineService = {
 
   // เพลงแนะนำ: words ว่าง = มาแรง, "views:คำค้น" = เรียงตามยอดวิว, อื่นๆ = ค้นตามคำ
   // เก็บผลไว้ 6 ชั่วโมง จะได้ไม่เสียโควตาทุกครั้งที่เปิดดู
+  // "more:คำค้น" = ขอเพลงชุดถัดไปที่ยังไม่เคยแสดง
   async recommend(words, key) {
-    const slot = 'rec2.' + (words || 'chart');
-    try {
-      const saved = JSON.parse(localStorage.getItem('karaoke.' + slot));
-      if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return this.unique(saved.items);
-    } catch {}
-    const max = { maxResults: '50' };
-    let items;
-    if (!words) items = await this.trending(key);
-    else if (words.startsWith('views:')) items = await this.mostViewed(words.slice(6), key);
-    else items = await this.searchYouTube(words, key, max);
+    const more = words.startsWith('more:');
+    if (more) words = words.slice(5);
+    const slot = 'rec5.' + (words || 'chart');
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('karaoke.' + slot)); } catch {}
+    if (more && saved) return this.nextSongs(slot, saved, words, key);
+    if (saved && Date.now() - saved.at < 3600 * 1000) return this.unique(saved.items);   // จำไว้ 1 ชั่วโมง
+    let items, next;
+    if (!words) {
+      items = await this.trending(key);
+      next = items.next;
+    } else {
+      items = words.startsWith('views:') ? await this.mostViewed(words.slice(6), key)
+        : await this.searchYouTube(words, key, { maxResults: '50' });
+      next = items.next;
+    }
     items = this.unique(items);
-    if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items }));
+    if (items.length) Utils.save(slot, JSON.stringify({ at: Date.now(), items, next }));
     return items;
+  },
+
+  async nextSongs(slot, saved, words, key) {
+    if (saved.next === null) return [];             // YouTube ไม่มีหน้าถัดไปแล้ว
+    const page = saved.next ? { pageToken: saved.next } : {};
+    let found, next;
+    if (words.startsWith('views:')) {
+      found = await this.mostViewed(words.slice(6), key, page);
+      next = found.next;
+    } else {
+      const extra = words ? { maxResults: '50' } : { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' };
+      found = await this.searchYouTube(words || 'เพลงใหม่มาแรง', key, { ...extra, ...page });
+      next = found.next;
+    }
+    const all = this.unique(saved.items.concat(found));
+    const added = all.slice(this.unique(saved.items).length);
+    Utils.save(slot, JSON.stringify({ at: saved.at, items: all.slice(-200), next }));
+    return added;
   },
 
   // ชาร์ตเพลงมาแรงในไทย ถ้าได้น้อยจะเติมเพลงใหม่จากการค้นหา
@@ -1222,14 +1251,16 @@ const OnlineService = {
     const items = await this.popularMusic(key);
     if (items.length < 40) {
       try {
-        items.push(...await this.searchYouTube('เพลงใหม่มาแรง', key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' }));
+        const found = await this.searchYouTube('เพลงใหม่มาแรง', key, { maxResults: '50', videoCategoryId: '10', regionCode: 'TH' });
+        items.push(...found);
+        items.next = found.next;
       } catch (err) { if (!items.length) throw err; }
     }
-    return [...new Map(items.map(v => [v.videoId, v])).values()].slice(0, 80);
+    return Object.assign([...new Map(items.map(v => [v.videoId, v])).values()].slice(0, 80), { next: items.next });
   },
 
-  async mostViewed(query, key) {
-    const extra = { maxResults: '50', order: 'viewCount', regionCode: 'TH', relevanceLanguage: 'th' };
+  async mostViewed(query, key, page = {}) {
+    const extra = { maxResults: '50', order: 'viewCount', regionCode: 'TH', relevanceLanguage: 'th', ...page };
     if (!query.includes('คาราโอเกะ')) extra.videoCategoryId = '10';
     const items = await this.searchYouTube(query, key, extra);
     if (!items.length) return items;
@@ -1237,7 +1268,8 @@ const OnlineService = {
     const res = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params);
     if (!res.ok) return items;      // ไม่ได้ตัวเลขก็ยังแสดงรายการตามลำดับยอดวิวจาก YouTube
     const views = new Map((await res.json()).items.map(i => [i.id, Number(i.statistics?.viewCount) || 0]));
-    return items.map(v => ({ ...v, views: views.get(v.videoId) || 0 })).sort((x, y) => y.views - x.views);
+    return Object.assign(items.map(v => ({ ...v, views: views.get(v.videoId) || 0 })).sort((x, y) => y.views - x.views),
+      { next: items.next });
   },
 
   async popularMusic(key) {
@@ -2963,6 +2995,7 @@ const App = {
       return b;
     }));
     const seq = this.recSeq = (this.recSeq || 0) + 1;
+    recList.onscroll = null;
     if (words === 'history') {      // ดูประวัติไม่ต้องใช้ API key และไม่เปลืองโควตา
       const songs = Library.history.filter(x => x.category === this.category);
       if (!songs.length) return recList.replaceChildren(ui.make('p', 'hint', 'ยังไม่มีประวัติ เล่นเพลงแล้วจะมาอยู่ที่นี่'));
@@ -2976,16 +3009,69 @@ const App = {
     if (!key) return recList.replaceChildren(ui.make('p', 'hint', 'ใส่ YouTube API key ในแท็บ "ผลค้นหา" ก่อน จึงจะเห็นเพลงแนะนำ'));
     recList.replaceChildren(ui.make('p', 'hint', 'กำลังโหลดเพลงแนะนำ…'));
     try {
-      const items = await OnlineService.recommend(words, key);
+      let items = await OnlineService.recommend(words, key);
       if (seq !== this.recSeq) return;
       if (!items.length) return recList.replaceChildren(ui.make('p', 'hint', 'ยังไม่มีเพลงแนะนำในหมวดนี้'));
-      const grid = ui.make('div', 'cards');
-      grid.append(...items.map(v => this.recCard(v)));
-      recList.replaceChildren(grid);
-      recList.scrollTop = 0;
+      // สลับลำดับทุกครั้งที่เปิด (ยกเว้นยอดวิวที่ต้องเรียงตามตัวเลข)
+      if (!words.startsWith('views:')) items = this.shuffle(items);
+      this.fillRec(words, seq, items);
     } catch (err) {
       if (seq === this.recSeq) recList.replaceChildren(ui.make('p', 'hint', 'โหลดไม่สำเร็จ: ' + err.message));
     }
+  },
+
+  shuffle(list) {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  },
+
+  fillRec(words, seq, items) {
+    const { ui } = this;
+    const { recList } = ui.el;
+    const grid = ui.make('div', 'cards');
+    grid.append(...items.map(v => this.recCard(v)));
+    const fresh = ui.make('button', 'rec-new', '🔄 เพลงชุดใหม่');
+    const more = ui.make('button', 'rec-more', '⬇ โหลดเพลงเพิ่ม');
+    let busy = false, auto = 0;
+    const load = async replace => {
+      if (busy || more.disabled) return;
+      busy = true;
+      const button = replace ? fresh : more, label = button.textContent;
+      const hadFocus = document.activeElement === button;
+      button.textContent = 'กำลังโหลด…';
+      try {
+        const added = await OnlineService.recommend('more:' + words, this.apiKey());
+        if (seq !== this.recSeq) return;
+        button.textContent = label;
+        if (!added.length) {
+          more.disabled = true;
+          more.textContent = 'หมดแล้ว ลองหมวดอื่น';
+          if (replace) grid.append(...this.shuffle([...grid.children]));
+          return;
+        }
+        const cards = added.map(v => this.recCard(v));
+        if (replace) grid.replaceChildren(...cards); else grid.append(...cards);
+        if (replace) recList.scrollTop = 0;
+        if (hadFocus) cards[0].querySelector('button').focus();
+      } catch (err) {
+        button.textContent = label;
+        ui.toast('โหลดเพิ่มไม่สำเร็จ: ' + err.message);
+        auto = 99;
+      } finally { busy = false; }
+    };
+    fresh.onclick = () => load(true);
+    more.onclick = () => load(false);
+    // เลื่อนใกล้สุดรายการแล้วโหลดต่อเอง (ไม่เกิน 2 ครั้ง เพื่อประหยัดโควตา)
+    recList.onscroll = () => {
+      if (seq !== this.recSeq || auto >= 2 || busy) return;
+      if (recList.scrollHeight - recList.scrollTop - recList.clientHeight < 200) { auto++; load(false); }
+    };
+    recList.replaceChildren(fresh, grid, more);
+    recList.scrollTop = 0;
   },
 
   recCard(v) {
@@ -3106,7 +3192,11 @@ else App.init();
     if (dy) {
       const row = rows[r + dy];
       if (row) focus(buttons(row[Math.min(rows[r].indexOf(item), row.length - 1)])[0]);
-      else if (dy > 0) return toPlay();   // สุดรายการด้านล่าง: ไปปุ่มเล่น/พัก
+      else if (dy > 0) {                  // สุดรายการด้านล่าง: ปุ่มโหลดเพิ่ม ถ้าไม่มีก็ไปปุ่มเล่น/พัก
+        const next = item.parentElement.parentElement.querySelector(':scope > .rec-more:not([disabled])');
+        if (next) focus(next);
+        return next ? true : toPlay();
+      }
       return !!row;                       // ด้านบน: ออกไปที่ปุ่มหมวด
     }
     const sequence = rows[r].flatMap(buttons);
