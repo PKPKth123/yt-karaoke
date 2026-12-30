@@ -515,7 +515,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '32';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '33';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -3131,6 +3131,22 @@ const tvSession = location.hash.match(/^#tv=(\w+)$/);
 const remoteToken = location.hash.match(/^#remote=(\w+)$/);
 const peerTarget = location.hash.match(/^#p=(kr[0-9a-f]{16})$/);
 document.getElementById('version').textContent = 'รุ่น ' + VERSION;
+// วาดรายการถูกใจ/เพลย์ลิสต์ใหม่: หน้าเดิมให้คงตำแหน่งเลื่อนและปุ่มที่เลือกไว้, เปลี่ยนหน้าให้เริ่มจากบนสุด
+for (const name of ['showFavorites', 'showPlaylists', 'openPlaylist']) {
+  const draw = App[name];
+  App[name] = function (arg) {
+    const box = this.ui.el.library, view = name + (arg?.name || '');
+    const same = this.libraryShown === view && box.offsetParent;
+    const top = same ? box.scrollTop : 0;
+    const at = same ? [...box.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+    draw.call(this, arg);
+    this.libraryShown = view;
+    box.scrollTop = top;
+    const buttons = box.querySelectorAll('button');
+    if (at >= 0 && buttons.length) buttons[Math.min(at, buttons.length - 1)].focus({ preventScroll: true });
+  };
+}
+
 if (tvSession) TvDisplay.init(tvSession[1]);
 else if (remoteToken) RemoteControl.init(remoteToken[1]);
 else if (peerTarget) RemoteControl.init(null, peerTarget[1]);
@@ -3180,7 +3196,7 @@ else App.init();
   };
 
   // อยู่ในรายชื่อเพลง: ขึ้น/ลง = ทีละเพลง, ซ้าย/ขวา = ปุ่มของเพลงในแถวนั้น ไม่กระโดดออกไปเอง
-  function inList(current, item, dx, dy) {
+  function inList(current, item, dx, dy, held) {
     const items = [...item.parentElement.children].filter(el => el.matches(ITEM) && el.offsetParent);
     const buttons = el => [...el.querySelectorAll(SELECTOR)].filter(b => !b.disabled && b.offsetParent);
     const rows = [];
@@ -3192,21 +3208,21 @@ else App.init();
     if (dy) {
       const row = rows[r + dy];
       if (row) focus(buttons(row[Math.min(rows[r].indexOf(item), row.length - 1)])[0]);
-      else if (dy > 0) {                  // สุดรายการด้านล่าง: ปุ่มโหลดเพิ่ม ถ้าไม่มีก็ไปปุ่มเล่น/พัก
+      else if (dy > 0) {                  // สุดรายการด้านล่าง: ปุ่มโหลดเพิ่ม ถ้าไม่มีก็หยุดอยู่ที่เดิม
         const next = item.parentElement.parentElement.querySelector(':scope > .rec-more:not([disabled])');
         if (next) focus(next);
-        return next ? true : toPlay();
+        return true;
       }
-      return !!row;                       // ด้านบน: ออกไปที่ปุ่มหมวด
+      return !!row || held;               // บนสุด: กดค้างหยุดที่เดิม, กดอีกครั้งจึงออกไปปุ่มด้านบน
     }
     const sequence = rows[r].flatMap(buttons);
     const next = sequence[sequence.indexOf(current) + dx];
     if (next) focus(next);
-    else if (dx < 0) return toPlay();     // ซ้ายสุด: ไปปุ่มเล่น/พัก
+    else if (dx < 0) return held || toPlay();   // ซ้ายสุด: กดอีกครั้ง (ไม่ใช่กดค้าง) ไปปุ่มเล่น/พัก
     return true;
   }
 
-  function move(dx, dy) {
+  function move(dx, dy, held) {
     const modal = openModal();
     const scope = modal || document;
     const active = document.activeElement;
@@ -3214,7 +3230,8 @@ else App.init();
     const seek = document.getElementById('seekBar');
     if (dy < 0 && !modal && current.closest('footer') && current !== seek && !seek.disabled) return focus(seek);
     const item = (!modal || modal.id === 'thaiKb') && current?.closest(ITEM);
-    if (item && inList(current, item, dx, dy)) return;
+    if (item && inList(current, item, dx, dy, held)) return;
+    if (held && dy > 0 && current.matches('.rec-more')) return;
     const list = [...scope.querySelectorAll(SELECTOR)]
       .filter(el => el !== current && usable(el, current) && !(item && el.closest(ITEM))
         && !(dx && current?.closest('footer') && !el.closest('footer')));   // แถบล่าง: ซ้าย/ขวาอยู่ในแถบล่าง
@@ -3275,7 +3292,7 @@ else App.init();
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    move(...dir);
+    move(dir[0], dir[1], e.repeat);
   }, true);
 
   window.__tvBack = () => {
