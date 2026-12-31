@@ -317,7 +317,7 @@ jobs:
                       return true;
                   }
                   // ปุ่ม OK : กดสั้น = เลือก, กดค้าง = สลับโหมดเมาส์ (ใช้กดข้ามโฆษณาในวิดีโอ)
-                  if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                  if (isOk(code)) {
                       if (down) {
                           if (event.getRepeatCount() == 0) longHandled = false;
                           else if (!longHandled && event.getEventTime() - event.getDownTime() > 600) {
@@ -326,10 +326,7 @@ jobs:
                           }
                       } else if (!longHandled) {
                           if (cursorMode) tap();
-                          else {
-                              super.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
-                              super.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
-                          }
+                          else select();
                       }
                       return true;
                   }
@@ -344,7 +341,31 @@ jobs:
                       }
                       return true;
                   }
+                  // ปุ่มที่แอปไม่รู้จัก: แสดงรหัสปุ่มไว้ให้แจ้งผู้พัฒนา
+                  if (down && event.getRepeatCount() == 0 && !(code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT)
+                          && code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN && code != KeyEvent.KEYCODE_VOLUME_MUTE) {
+                      Toast.makeText(this, "รหัสปุ่มรีโมท: " + code, Toast.LENGTH_SHORT).show();
+                  }
                   return super.dispatchKeyEvent(event);
+              }
+
+              // ปุ่ม OK ของรีโมทแต่ละยี่ห้อ (โปรเจคเตอร์/กล่องทีวี) ส่งรหัสไม่เหมือนกัน
+              private static boolean isOk(int code) {
+                  return code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                          || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A
+                          || code == KeyEvent.KEYCODE_BUTTON_SELECT;
+              }
+
+              // ปุ่มบนหน้าเว็บ: สั่งคลิกตรง ๆ, ช่องพิมพ์และอื่น ๆ: ส่งเป็นปุ่ม Enter
+              private void select() {
+                  web.evaluateJavascript("(() => { const el = document.activeElement;"
+                          + " if (!el || !el.matches('button, a[href], summary')) return false;"
+                          + " el.click(); return true; })()", clicked -> {
+                      if ("true".equals(clicked)) return;
+                      long now = SystemClock.uptimeMillis();
+                      web.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0));
+                      web.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0));
+                  });
               }
 
               private void toggleCursor() {
