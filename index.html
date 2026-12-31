@@ -4,6 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>คาราโอเกะ</title>
+<script>
+// รองรับตัวแสดงเว็บรุ่นเก่า (โปรเจคเตอร์/กล่องทีวี) : ต้องอยู่ก่อนโค้ดอื่นและเขียนแบบเก่า
+[window.Element, window.Document, window.DocumentFragment].forEach(function (type) {
+  if (type && !type.prototype.replaceChildren) type.prototype.replaceChildren = function () {
+    while (this.lastChild) this.removeChild(this.lastChild);
+    this.append.apply(this, arguments);
+  };
+});
+// ในแอปทีวี ถ้าโค้ดพัง ให้ขึ้นข้อความบนจอเพื่อถ่ายรูปส่งผู้พัฒนาได้
+if (/; wv\)/.test(navigator.userAgent)) window.addEventListener('error', function (e) {
+  if (!e.message || e.message === 'Script error.') return;
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:8px;bottom:8px;right:8px;z-index:10000;background:#900;color:#fff;font:16px monospace;padding:8px';
+  box.textContent = 'ผิดพลาด: ' + e.message + ' (บรรทัด ' + e.lineno + ') Chrome ' + (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1];
+  document.documentElement.appendChild(box);
+});
+</script>
 <style>
 /* ============ ธีม Dark Mode ============ */
 :root {
@@ -70,9 +87,9 @@ header {
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 35%, #1b2040 0%, #0d0f17 70%);
 }
-.lyrics-wrap { position: absolute; inset: 0; }
+.lyrics-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .lyrics {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   overflow-y: auto;
   padding: 0 24px;
   text-align: center;
@@ -103,7 +120,7 @@ header {
   text-shadow: 0 0 22px rgba(255, 204, 77, .4), 0 2px 4px #000;
 }
 .message {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 10px; padding: 24px; text-align: center;
   color: var(--muted);
@@ -235,7 +252,7 @@ body.tv .yt-box { top: 0; }
 @media (max-width: 800px) { #genre { flex-basis: 110px; width: 110px; } }
 
 /* ============ QR และหน้ารีโมทบนมือถือ ============ */
-.modal { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.75); padding: 16px; }
+.modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.75); padding: 16px; }
 .modal-box { background: var(--panel); border-radius: 16px; padding: 20px; text-align: center; max-width: 360px; width: 100%; max-height: 100%; overflow-y: auto; }
 .modal-box canvas { width: 100%; max-width: 280px; margin: 12px auto; display: block; image-rendering: pixelated; }
 .modal-box .hint { overflow-wrap: anywhere; }
@@ -515,7 +532,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '34';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '35';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -655,7 +672,7 @@ const Timing = {
         // ถ้าห่างนานผิดปกติ แปลว่ามีดนตรีคั่น จึงประมาณเวลาจบจากความยาวข้อความ
         if (next.text && next.time - last.time - guess > this.BREAK) end = last.time + guess;
       }
-      end ??= last.time + guess;
+      if (end == null) end = last.time + guess;
 
       const pieces = words
         ? words.flatMap((w, k) => this.spread(w.text, w.time, words[k + 1]?.time ?? Math.max(end, w.time)))
@@ -720,7 +737,7 @@ class YouTubeEngine {
 
   // โหลดสคริปต์ของ YouTube เมื่อจำเป็นเท่านั้น (ใช้เฉพาะไฟล์ในเครื่องได้แบบออฟไลน์)
   loadApi() {
-    this.api ||= new Promise((resolve, reject) => {
+    this.api = this.api || new Promise((resolve, reject) => {
       window.onYouTubeIframeAPIReady = resolve;
       const tag = document.createElement('script');
       tag.src = 'https://www.youtube.com/iframe_api';
@@ -738,7 +755,7 @@ class YouTubeEngine {
     try { await this.loadApi(); } catch { return this.h.onError('โหลด YouTube ไม่ได้ ตรวจสอบอินเทอร์เน็ต'); }
     if (!this.videoId) return;               // ถูกเปลี่ยนเป็นไฟล์ในเครื่องระหว่างรอ
     if (this.ready) return this.start();
-    this.player ||= new YT.Player('ytPlayer', {
+    this.player = this.player || new YT.Player('ytPlayer', {
       width: '100%', height: '100%',
       playerVars: { playsinline: 1, rel: 0, mute: this.muted ? 1 : 0 },
       events: {
@@ -1526,7 +1543,7 @@ class TvLink {
     this.app = app;
     this.last = { sent: 0 };
     try { this.sid = sessionStorage.getItem('karaoke.sid'); } catch {}
-    this.sid ||= Math.random().toString(36).slice(2, 10);   // แยกช่องของแต่ละ Control Panel
+    this.sid = this.sid || Math.random().toString(36).slice(2, 10);   // แยกช่องของแต่ละ Control Panel
     try { sessionStorage.setItem('karaoke.sid', this.sid); } catch {}
     if (!window.BroadcastChannel) return;
 
@@ -3134,7 +3151,8 @@ const App = {
 const tvSession = location.hash.match(/^#tv=(\w+)$/);
 const remoteToken = location.hash.match(/^#remote=(\w+)$/);
 const peerTarget = location.hash.match(/^#p=(kr[0-9a-f]{16})$/);
-document.getElementById('version').textContent = 'รุ่น ' + VERSION;
+document.getElementById('version').textContent = 'รุ่น ' + VERSION
+  + (/; wv\)/.test(navigator.userAgent) ? ' · Chrome ' + (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] : '');
 // วาดรายการถูกใจ/เพลย์ลิสต์ใหม่: หน้าเดิมให้คงตำแหน่งเลื่อนและปุ่มที่เลือกไว้, เปลี่ยนหน้าให้เริ่มจากบนสุด
 for (const name of ['showFavorites', 'showPlaylists', 'openPlaylist']) {
   const draw = App[name];
