@@ -515,7 +515,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '33';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '34';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1894,7 +1894,7 @@ class RemoteHost {
     const close = () => { clearInterval(timer); $('qrModal').hidden = true; };
     this.peer = null;
     this.conns = new Set();
-    const showQr = async () => {
+    const showQr = this.showQr = async keep => {
       if (location.protocol === 'file:') return app.ui.toast('ต้องเปิดผ่านลิงก์ http/https ก่อนจึงใช้รีโมทได้');
       await this.ready;                              // รอให้รู้ก่อนว่ามี server.py หรือไม่
       let url;
@@ -1910,8 +1910,9 @@ class RemoteHost {
       $('qrUrl').textContent = url;
       $('qrReset').hidden = !!this.info;
       $('qrModal').hidden = false;
-      // ปิดเองใน 5 วินาที พร้อมนับถอยหลังให้เห็น
+      // ปิดเองใน 5 วินาที พร้อมนับถอยหลังให้เห็น (ยกเว้นตอนเด้งเองเพราะรีโมทยังกด OK ไม่ได้)
       clearInterval(timer);
+      if (keep === true) { $('qrTimer').textContent = 'สแกนด้วยมือถือเพื่อสั่งงานได้เลย'; return; }
       const end = Date.now() + QR_SECONDS * 1000;
       const tick = () => {
         const left = Math.ceil((end - Date.now()) / 1000);
@@ -1963,7 +1964,10 @@ class RemoteHost {
 
   accept(conn) {
     if (this.conns.size >= 8) return conn.close();
-    conn.on('open', () => { this.conns.add(conn); conn.send(this.snapshot()); });
+    conn.on('open', () => {
+      this.conns.add(conn); conn.send(this.snapshot());
+      document.getElementById('qrModal').hidden = true;
+    });
     conn.on('data', c => { if (c && typeof c === 'object') this.run(c); });
     conn.on('close', () => this.conns.delete(conn));
     conn.on('error', () => this.conns.delete(conn));
@@ -3294,6 +3298,30 @@ else App.init();
     e.stopImmediatePropagation();
     move(dir[0], dir[1], e.repeat);
   }, true);
+
+  // ถ้ารีโมทเครื่องนี้ยังไม่เคยกด OK ได้ (เช่นโปรเจคเตอร์บางรุ่น): เปิด QR รีโมทมือถือให้เอง
+  // และแสดงสัญญาณที่รับได้จากรีโมท เพื่อใช้หาสาเหตุ
+  let okSeen = false;
+  try { okSeen = !!localStorage.getItem('karaoke.okSeen'); } catch {}
+  if (!okSeen) {
+    const log = document.createElement('div'), lines = [];
+    log.id = 'keyLog';
+    log.style.cssText = 'position:fixed;left:8px;top:8px;z-index:9999;pointer-events:none;background:#000c;color:#fff;font:16px monospace;padding:8px;border-radius:8px;white-space:pre';
+    log.textContent = 'ตรวจปุ่ม: กด OK แล้วถ่ายรูปกล่องนี้';
+    document.body.append(log);
+    const note = e => {
+      if (ARROWS[e.key]) return;
+      lines.push(e.type + (e.key ? ` ${e.key} ${e.keyCode}` : e.button != null ? ` ปุ่ม${e.button} ${e.detail}` : ''));
+      log.textContent = 'ตรวจปุ่ม: กด OK แล้วถ่ายรูปกล่องนี้\n' + lines.slice(-8).join('\n');
+      if (e.type === 'click' && e.detail === 0) {   // OK ใช้ได้แล้ว
+        try { localStorage.setItem('karaoke.okSeen', '1'); } catch {}
+        setTimeout(() => log.remove(), 1500);
+      }
+    };
+    for (const type of ['keydown', 'keyup', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'touchstart'])
+      window.addEventListener(type, note, true);
+    setTimeout(() => App.remoteHost?.showQr?.(true), 1500);
+  }
 
   window.__tvBack = () => {
     const modal = openModal();
