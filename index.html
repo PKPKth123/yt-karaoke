@@ -371,6 +371,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
   #editorHelp { display: none; }
   #volume { width: 80px; }
 }
+@media (max-width: 600px) { #searchForm { gap: 6px; } #genre { max-width: 84px; } #pasteBtn { padding-left: 8px; padding-right: 8px; } #pasteBtn span { display: none; } }
 </style>
 </head>
 <body>
@@ -532,7 +533,7 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 // ใส่ API key ตรงนี้ได้ เพื่อให้ทุกคนที่เปิดลิงก์ค้นหาได้เลย
 // (ต้องจำกัดคีย์แบบ HTTP referrer เป็นโดเมนของคุณ เพราะใครก็เปิดดูโค้ดได้)
 const CONFIG = { YOUTUBE_API_KEY: '' };
-const VERSION = '35';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
+const VERSION = '36';     // แสดงบนจอ และใช้กันเบราว์เซอร์จำหน้าเก่า
 
 const Utils = {
   formatTime(sec) {
@@ -1172,6 +1173,13 @@ class UIRenderer {
  * 4b) OnlineService : เรียก API ภายนอก (YouTube Data API, LRCLIB)
  * ===================================================================== */
 const OnlineService = {
+  // หาลิงก์ YouTube ในข้อความที่วาง แม้มีข้อความอื่นปนหรือไม่มี https://
+  findLink(text) {
+    const m = String(text).match(/(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtu\.be|youtube\.com)\/[^\s"'<>]+/i);
+    if (m) return /^http/i.test(m[0]) ? m[0] : 'https://' + m[0];
+    return /^https?:\/\//i.test(text) ? String(text).trim() : null;
+  },
+
   youtubeId(text) {
     let u;
     try { u = new URL(text); } catch { return null; }
@@ -1183,11 +1191,18 @@ const OnlineService = {
   },
 
   memo: new Map(),
+  found() { try { return JSON.parse(localStorage.getItem('karaoke.found')) || []; } catch { return []; } },
 
   async searchYouTube(query, key, extra = {}) {
     const memoKey = JSON.stringify([query, extra]), hit = this.memo.get(memoKey);
     if (hit && Date.now() - hit.at < 3600 * 1000) return hit.items;
-    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '15', q: query, key, ...extra });
+    // คำค้นเดิม (ไม่ใช่หน้าแนะนำ) ใช้ผลที่จำไว้ 7 วัน ไม่เสียโควตาซ้ำ
+    const plain = !Object.keys(extra).length;
+    if (plain) {
+      const old = this.found().find(f => f.q === query && Date.now() - f.at < 7 * 86400 * 1000);
+      if (old) return old.items;
+    }
+    const params = new URLSearchParams({ part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: plain ? '50' : '15', q: query, key, ...extra });
     const res = await fetch('https://www.googleapis.com/youtube/v3/search?' + params);
     const data = await res.json();
     if (!res.ok) {
@@ -1204,6 +1219,10 @@ const OnlineService = {
     }));
     items.next = data.nextPageToken || null;
     this.memo.set(memoKey, { at: Date.now(), items });
+    if (plain && items.length) {
+      const rest = this.found().filter(f => f.q !== query).slice(0, 39);
+      Utils.save('found', JSON.stringify([{ q: query, at: Date.now(), items }, ...rest]));
+    }
     return items;
   },
 
@@ -1230,7 +1249,7 @@ const OnlineService = {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem('karaoke.' + slot)); } catch {}
     if (more && saved) return this.nextSongs(slot, saved, words, key);
-    if (saved && Date.now() - saved.at < 3600 * 1000) return this.unique(saved.items);   // จำไว้ 1 ชั่วโมง
+    if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return this.unique(saved.items);   // จำไว้ 6 ชั่วโมง
     let items, next;
     if (!words) {
       items = await this.trending(key);
@@ -1980,7 +1999,11 @@ class RemoteHost {
   }
 
   accept(conn) {
-    if (this.conns.size >= 8) return conn.close();
+    if (this.conns.size >= 8) {   // การเชื่อมต่อเก่าค้างอยู่: ตัดอันเก่าสุด รับเครื่องใหม่
+      const old = this.conns.values().next().value;
+      this.conns.delete(old);
+      old.close();
+    }
     conn.on('open', () => {
       this.conns.add(conn); conn.send(this.snapshot());
       document.getElementById('qrModal').hidden = true;
@@ -2169,6 +2192,15 @@ const RemoteControl = {
     this.initVideo();
     this.status('กำลังเชื่อมต่อกับทีวี…');
     peerId ? this.connectPeer() : this.poll();
+    this.keepAwake();
+  },
+
+  // ไม่ให้จอมือถือดับเองขณะใช้เป็นรีโมท (จอดับแล้วการเชื่อมต่อจะหลุด)
+  keepAwake() {
+    const lock = () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); };
+    document.addEventListener('visibilitychange', lock);
+    document.addEventListener('click', lock, { once: true });
+    lock();
   },
 
   // เปลี่ยนคำสั่งที่แก้ข้อมูล ให้ส่งไปทำบนทีวีแทน
@@ -2294,6 +2326,9 @@ const RemoteControl = {
     const first = !this.live;
     this.status('');
     this.live = true;
+    const waiting = this.pending || [];
+    this.pending = [];
+    waiting.filter(p => Date.now() - p.at < 15000).forEach(p => this.send(p.command));
     app.player.update(s);
     this.hasKey = s.hasKey;
     app.fontScale = s.fontScale;
@@ -2356,7 +2391,12 @@ const RemoteControl = {
   },
 
   async send(command) {
-    if (!this.live) return;
+    if (!this.live) {
+      // กำลังต่อใหม่: เก็บคำสั่งเลือกเพลง/ค้นหาไว้ส่งทันทีที่ต่อติด
+      if (['add', 'playSong', 'playNext', 'search', 'recommend'].includes(command.op))
+        this.pending = [...(this.pending || []).slice(-9), { command, at: Date.now() }];
+      return;
+    }
     if (this.peerId) return this.conn?.send(command);
     try {
       const res = await fetch('/api/command?token=' + this.token, { method: 'POST', body: JSON.stringify(command) });
@@ -2387,7 +2427,7 @@ const RemoteControl = {
       this.conn = null;
       this.status('ต่อกับทีวีไม่ได้ กำลังลองใหม่… (เปิดหน้าคาราโอเกะบนทีวีไว้)');
       this.peer?.destroy();
-      setTimeout(() => this.connectPeer(), 3000);
+      setTimeout(() => this.connectPeer(), 800);
     };
     try { await PeerLink.load(); } catch { return retry(); }
     const peer = this.peer = new window.Peer();
@@ -2401,7 +2441,10 @@ const RemoteControl = {
         this.conn = conn;
         heard = Date.now();
         this.queueJson = null;
-        watch = setInterval(() => { if (Date.now() - heard > 5000) retry(); }, 1000);
+        watch = setInterval(() => {
+          if (document.hidden) heard = Date.now();             // พับจอ/สลับแอป ไม่นับว่าหลุด
+          else if (Date.now() - heard > 20000) retry();       // โปรเจคเตอร์เครื่องช้า รอได้นานขึ้น
+        }, 1000);
       });
       conn.on('data', state => { heard = Date.now(); this.apply(state); });
       conn.on('close', retry);
@@ -2731,8 +2774,9 @@ const App = {
     const box = ui.el.results;
     const seq = ++this.searchSeq;
 
-    if (/^https?:\/\//i.test(text)) {
-      const videoId = OnlineService.youtubeId(text);
+    const link = OnlineService.findLink(text);
+    if (link) {
+      const videoId = OnlineService.youtubeId(link);
       if (!videoId) return ui.toast('ใช้ได้เฉพาะลิงก์ YouTube');
       ui.el.query.value = '';
       let name = 'YouTube ' + videoId;
@@ -2740,8 +2784,13 @@ const App = {
         const res = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId));
         if (res.ok) name = (await res.json()).title || name;
       } catch {}
-      this.addSong({ videoId, name });
-      return ui.showTab('queue');
+      const song = { videoId, name, category: this.category };
+      this.playSong(song);
+      ui.showTab('search');
+      ui.renderResults(box, [{ title: name, sub: 'เปิดจากลิงก์ · กด ＋ ถ้าต้องการเก็บไว้ในคิว', action: '＋ เพิ่ม',
+        thumb: `https://i.ytimg.com/vi/${videoId}/default.jpg`,
+        play: () => this.playSong(song), onClick: () => this.addSong(song) }]);
+      return;
     }
 
     ui.showTab('search');
@@ -3169,6 +3218,23 @@ for (const name of ['showFavorites', 'showPlaylists', 'openPlaylist']) {
   };
 }
 
+// ปุ่ม "วางลิงก์" (มือถือ/คอม): คัดลอกลิงก์จาก YouTube แล้วกดปุ่มเดียว เล่นเลย
+if (!tvSession && !/; wv\)/.test(navigator.userAgent) && navigator.clipboard?.readText) {
+  const paste = document.createElement('button');
+  paste.type = 'button';
+  paste.id = 'pasteBtn';
+  paste.innerHTML = '📋<span> วางลิงก์</span>';
+  paste.title = 'วางลิงก์ YouTube ที่คัดลอกไว้แล้วเล่นเลย';
+  paste.onclick = async () => {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); }
+    catch { return App.ui.toast('เบราว์เซอร์ไม่อนุญาตให้อ่านที่คัดลอกไว้ ให้วางในช่องค้นหาแทน'); }
+    if (!OnlineService.findLink(text)) return App.ui.toast('ยังไม่ได้คัดลอกลิงก์ YouTube');
+    App.search(text.trim());
+  };
+  document.getElementById('searchForm').append(paste);
+}
+
 if (tvSession) TvDisplay.init(tvSession[1]);
 else if (remoteToken) RemoteControl.init(remoteToken[1]);
 else if (peerTarget) RemoteControl.init(null, peerTarget[1]);
@@ -3436,20 +3502,8 @@ else App.init();
     const text = field.value.trim();
     if (!text) return note('พิมพ์ชื่อเพลงหรือศิลปิน เพลงจะขึ้นให้ตรงนี้');
     const local = known(text);
-    showSongs(local, text.length < 3 ? 'พิมพ์ต่ออีกนิด…' : 'หยุดพิมพ์สักครู่ เพลงจะขึ้นมา…');
-    const apiKey = App.apiKey();
-    if (text.length < 3 || /^https?:/i.test(text)) return;
-    if (!apiKey) return showSongs(local, 'ยังไม่ได้ใส่ API key จึงค้นจาก YouTube ไม่ได้');
-    // รอให้หยุดพิมพ์ก่อนค่อยค้น เพราะการค้นแต่ละครั้งใช้โควตา
-    timer = setTimeout(async () => {
-      const words = [text, document.getElementById('genre').value, App.category === 'karaoke' ? 'คาราโอเกะ' : ''].filter(Boolean).join(' ');
-      try {
-        const found = await OnlineService.searchYouTube(words, apiKey);
-        if (seq === liveSeq && !kb.hidden) showSongs(OnlineService.unique(found), 'ไม่พบเพลง ลองพิมพ์คำอื่น');
-      } catch (err) {
-        if (seq === liveSeq && !local.length) note('ค้นหาไม่สำเร็จ: ' + err.message);
-      }
-    }, 2500);
+    showSongs(local, 'พิมพ์ชื่อให้ครบ แล้วกด 🔍 ค้นหา');
+    // ไม่ค้นจาก YouTube เองระหว่างพิมพ์ เพราะใช้โควตาทุกครั้ง ค้นเมื่อกดปุ่มค้นหาเท่านั้น
   }
 
   /* ---------- วาดแป้น ---------- */
